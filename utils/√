@@ -1,0 +1,47 @@
+import io
+import streamlit as st
+from google.oauth2 import service_account
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaIoBaseDownload
+from pypdf import PdfReader
+
+
+def get_drive_service():
+    creds_dict = dict(st.secrets["gcp_service_account"])
+    # Ensure newlines in private_key are parsed properly
+    creds_dict["private_key"] = creds_dict["private_key"].replace("\\n", "\n").strip()
+
+    creds = service_account.Credentials.from_service_account_info(
+        creds_dict,
+        scopes=["https://www.googleapis.com/auth/drive.readonly"],
+    )
+    return build("drive", "v3", credentials=creds)
+
+
+def fetch_pdfs_from_folder(folder_id: str) -> list[dict]:
+    """Lists all PDFs in the configured Google Drive folder and extracts their text."""
+    service = get_drive_service()
+    query = f"'{folder_id}' in parents and mimeType='application/pdf' and trashed=false"
+    results = service.files().list(q=query, fields="files(id, name)").execute()
+    files = results.get("files", [])
+
+    extracted_docs = []
+    for f in files:
+        request = service.files().get_media(fileId=f["id"])
+        buffer = io.BytesIO()
+        downloader = MediaIoBaseDownload(buffer, request)
+        done = False
+        while not done:
+            _, done = downloader.next_chunk()
+
+        buffer.seek(0)
+        reader = PdfReader(buffer)
+        raw_text = "\n".join(page.extract_text() or "" for page in reader.pages)
+
+        extracted_docs.append({
+            "file_id": f["id"],
+            "file_name": f["name"],
+            "raw_text": raw_text,
+        })
+
+    return extracted_docs
