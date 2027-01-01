@@ -3,6 +3,7 @@
 Run locally with: streamlit run streamlit_app.py
 """
 
+import html
 import json
 import re
 import unicodedata
@@ -98,6 +99,283 @@ def _player_summary_metrics(meta: dict) -> tuple[str, str, str]:
     overall = f"{ratings[0]}/10" if ratings else meta.get("overall_grade", "—")
     average = f"{ratings[1]}/10" if len(ratings) > 1 else meta.get("average_rating", "—")
     return overall, average, verdict
+
+
+def _player_radar_figure(attributes: dict, groups: list[str] | None = None) -> go.Figure:
+    items = [
+        (name, value)
+        for name, value in attributes.items()
+        if groups is None or any(group in value.get("groups", []) for group in groups)
+    ]
+    labels = [name for name, _ in items]
+    values = [item["score"] for _, item in items]
+    figure = go.Figure(
+        go.Scatterpolar(
+            r=values + values[:1],
+            theta=labels + labels[:1],
+            fill="toself",
+            line={"color": "#8ce1d3", "width": 3},
+            fillcolor="rgba(109, 185, 171, 0.25)",
+            marker={"size": 8, "color": "#8ce1d3"},
+            hovertemplate="%{theta}: %{r}/10<extra></extra>",
+        )
+    )
+    figure.update_layout(
+        polar={
+            "bgcolor": "rgba(0,0,0,0)",
+            "radialaxis": {
+                "range": [0, 10],
+                "tickvals": [2, 4, 6, 8, 10],
+                "gridcolor": "#2a4a70",
+                "linecolor": "#2a4a70",
+                "tickfont": {"color": "#c9d0d2", "size": 10},
+            },
+            "angularaxis": {
+                "gridcolor": "#2a4a70",
+                "linecolor": "#2a4a70",
+                "tickfont": {"color": "#eff2f2", "size": 12},
+            },
+        },
+        paper_bgcolor="rgba(0,0,0,0)",
+        showlegend=False,
+        height=420,
+        margin={"l": 55, "r": 55, "t": 20, "b": 20},
+    )
+    return figure
+
+
+def _render_player_overview(report: dict) -> None:
+    meta = report.get("meta", {})
+    profile = report.get("profile", {})
+    ratings = report.get("ratings", {})
+    name = html.escape(str(meta.get("title", "Player Report")).upper())
+    position = html.escape(str(profile.get("position", meta.get("position_or_formation", ""))).upper())
+    club = html.escape(str(meta.get("club", "")))
+    verdict = html.escape(str(meta.get("verdict", meta.get("summary_tag", "—"))))
+    overall = html.escape(str(meta.get("overall_grade", "—")))
+    st.markdown(
+        f'<div class="player-report-eyebrow">National League Scouting Project</div>'
+        f'<div class="player-report-heading">{name}</div>'
+        f'<span class="player-report-badge">{position}</span>'
+        f'<span class="player-report-badge">{club}</span>'
+        f'<div class="player-report-verdict">{verdict}</div>'
+        f'<div class="player-report-score"><strong>{overall}</strong><span> / 10</span>'
+        f'<small>OVERALL</small></div>',
+        unsafe_allow_html=True,
+    )
+
+    details = [
+        ("Date of birth", profile.get("dob", "")),
+        ("Nationality", profile.get("nationality", "")),
+        ("Height", profile.get("height", "")),
+        ("Weight", profile.get("weight", "")),
+        ("Report date", meta.get("date", "")),
+        ("Scout", meta.get("scout", "")),
+        ("Competition", meta.get("competition", "")),
+        ("Opponent", meta.get("opponent", "")),
+        ("Conditions", profile.get("conditions", "")),
+    ]
+    columns = st.columns(3)
+    for index, (label, value) in enumerate(details):
+        if value:
+            columns[index % len(columns)].markdown(f"**{label}:** {value}")
+
+    st.divider()
+    left, right = st.columns([1.1, 1])
+    with left:
+        st.subheader("Attribute radar")
+        if ratings.get("attributes"):
+            st.plotly_chart(
+                _player_radar_figure(ratings["attributes"]),
+                use_container_width=True,
+                key="player_overview_radar",
+            )
+        else:
+            st.info("No attribute ratings are available in this report.")
+    with right:
+        st.subheader("Overall assessment")
+        assessments = ratings.get("assessment", {})
+        assessment_columns = st.columns(2)
+        for index, (category, item) in enumerate(assessments.items()):
+            score = item.get("score", "—")
+            with assessment_columns[index % len(assessment_columns)]:
+                st.metric(category, f"{score}/10")
+                st.progress(max(0.0, min(float(score) / 10, 1.0)) if isinstance(score, (int, float)) else 0.0)
+                st.caption(item.get("note", ""))
+        if ratings.get("summary"):
+            st.write(ratings["summary"])
+        if ratings.get("assessment_note"):
+            st.caption(ratings["assessment_note"])
+
+
+def _render_player_ratings(report: dict) -> None:
+    ratings = report.get("ratings", {})
+    attributes = ratings.get("attributes", {})
+    kpis = ratings.get("kpis", {})
+    if kpis:
+        columns = st.columns(min(len(kpis), 6))
+        for index, (label, score) in enumerate(kpis.items()):
+            columns[index % len(columns)].metric(label, f"{score}/10")
+
+    if attributes:
+        selected_group = st.selectbox(
+            "Sort / filter attributes",
+            ["Default", "In Possession", "Out of Possession", "Physical & Mental"],
+            key="player_ratings_filter",
+        )
+        group_map = {
+            "Default": None,
+            "In Possession": ["ip"],
+            "Out of Possession": ["op"],
+            "Physical & Mental": ["pm"],
+        }
+        left, right = st.columns([1.2, 1])
+        with left:
+            st.plotly_chart(
+                _player_radar_figure(attributes, group_map[selected_group]),
+                use_container_width=True,
+                key="player_ratings_radar",
+            )
+        with right:
+            scores = [
+                {"Attribute": name, "Score (/10)": item.get("score", 0)}
+                for name, item in attributes.items()
+            ]
+            st.dataframe(
+                pd.DataFrame(scores).sort_values("Score (/10)", ascending=False),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+    categories = ratings.get("assessment", {})
+    if categories:
+        st.subheader("Category assessment")
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {"Category": name, "Score (/10)": item.get("score"), "Notes": item.get("note", "")}
+                    for name, item in categories.items()
+                ]
+            ),
+            use_container_width=True,
+            hide_index=True,
+        )
+
+    for title, items, class_name in (
+        ("Top strengths", ratings.get("strengths", []), "report-strength"),
+        ("Areas to develop", ratings.get("development_areas", []), "report-development"),
+    ):
+        if items:
+            st.subheader(title)
+            for item in items:
+                st.markdown(f'<div class="{class_name}">{html.escape(str(item))}</div>', unsafe_allow_html=True)
+
+
+def _render_player_moments(report: dict) -> None:
+    moments = report.get("match_moments", {})
+    if moments.get("match_flow"):
+        st.info(moments["match_flow"])
+    if moments.get("tactical_role"):
+        st.caption(moments["tactical_role"])
+
+    events = moments.get("events", {})
+    if not events:
+        st.info("No match moments are available in this report.")
+        return
+
+    minutes = sorted(int(minute) for minute in events)
+    default_minute = 36 if 36 in minutes else minutes[0]
+    report_key = re.sub(
+        r"[^a-zA-Z0-9_-]+",
+        "_",
+        str(report.get("meta", {}).get("title", "report")),
+    )
+    selected_minute = st.select_slider(
+        "Pick a match minute",
+        options=minutes,
+        value=default_minute,
+        format_func=lambda minute: f"{minute}'",
+        key=f"player_match_minute_{report_key}",
+    )
+
+    figure = go.Figure()
+    figure.add_shape(
+        type="line",
+        x0=0,
+        x1=max(91, minutes[-1]),
+        y0=0,
+        y1=0,
+        line={"color": "#2a4a70", "width": 3},
+    )
+    for kind, color, label, y_value in (
+        ("strength", "#8ce1d3", "Key strength", 0.3),
+        ("development", "#e07fa3", "Development area", -0.3),
+    ):
+        matching = [
+            minute
+            for minute in minutes
+            if events[str(minute)].get("type") == kind
+        ]
+        if matching:
+            figure.add_trace(
+                go.Scatter(
+                    x=matching,
+                    y=[y_value] * len(matching),
+                    mode="markers+text",
+                    text=[f"{minute}'" for minute in matching],
+                    textposition="top center",
+                    name=label,
+                    marker={
+                        "size": [20 if minute == selected_minute else 14 for minute in matching],
+                        "color": color,
+                    },
+                    customdata=matching,
+                    hovertemplate="%{customdata}'<extra></extra>",
+                )
+            )
+    figure.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        height=260,
+        xaxis={
+            "range": [-2, max(93, minutes[-1] + 2)],
+            "tickvals": [0, 22, 45, 68, 90],
+            "ticksuffix": "'",
+            "color": "#c9d0d2",
+            "gridcolor": "#2a4a70",
+        },
+        yaxis={"visible": False, "range": [-0.8, 0.8]},
+        legend={"orientation": "h", "y": 1.15, "font": {"color": "#c9d0d2"}},
+        margin={"l": 10, "r": 10, "t": 35, "b": 10},
+    )
+    st.plotly_chart(figure, use_container_width=True, key="player_match_timeline")
+
+    event = events[str(selected_minute)]
+    kind = event.get("type", "strength")
+    label = "Key strength" if kind == "strength" else "Development area"
+    tag = f" · {event['tag']}" if event.get("tag") else ""
+    st.markdown(f"**{selected_minute}' · {label}{tag}**")
+    st.write(event.get("note", ""))
+
+
+def _render_player_observations(report: dict) -> None:
+    observations = report.get("observations", {})
+    tabs = st.tabs(["Key strengths", "Areas to improve", "Development recommendations"])
+    tab_data = (
+        (tabs[0], observations.get("strengths", [])),
+        (tabs[1], observations.get("areas_to_improve", [])),
+        (tabs[2], observations.get("recommendations", [])),
+    )
+    for tab, items in tab_data:
+        with tab:
+            if not items:
+                st.info("No observations are available in this section.")
+                continue
+            for item in items:
+                title = item.get("title", "Observation")
+                tag = item.get("tag", "")
+                with st.expander(f"{title}  |  {tag}" if tag else title):
+                    st.markdown(item.get("body", ""))
 
 
 def _get_sheet_player_names(scouting_df: pd.DataFrame) -> tuple[list[str], str | None]:
@@ -289,52 +567,38 @@ def player_profiles_page() -> None:
         ),
     )
     meta = selected.get("meta", {})
-    scores = selected.get("scores", {})
-    position = meta.get("position_or_formation") or meta.get("position", "")
-    age = meta.get("age_or_score") or meta.get("age", "")
-    date = meta.get("date_scouted") or meta.get("date", "")
-    st.caption(
-        f"{position} | {meta.get('club', '')} | {age} | "
-        f"Scouted: {date} vs {meta.get('opponent', '')}"
+    st.markdown(
+        """
+        <style>
+        .player-report-eyebrow {color:#8ce1d3;letter-spacing:.14em;text-transform:uppercase;font-size:.8rem;font-weight:700}
+        .player-report-heading {font-size:2.8rem;font-weight:800;line-height:1.1;margin:.5rem 0}
+        .player-report-badge {display:inline-block;border:1px solid #2a4a70;background:#0c2340;border-radius:999px;padding:4px 14px;margin:0 8px 8px 0;font-size:.8rem}
+        .player-report-verdict {display:inline-block;background:rgba(109,185,171,.16);color:#8ce1d3;border:1px solid #6db9ab;border-radius:999px;padding:10px 18px;font-weight:800;letter-spacing:.08em;margin:10px 12px 10px 0}
+        .player-report-score {display:inline-block;background:#0c2340;border:1px solid #6db9ab;border-radius:14px;padding:8px 20px;text-align:center}
+        .player-report-score strong {font-size:2rem;color:#8ce1d3}
+        .player-report-score small {display:block;color:#c9d0d2;letter-spacing:.12em}
+        .report-strength {background:rgba(109,185,171,.12);border:1px solid rgba(109,185,171,.5);color:#8ce1d3;border-radius:10px;padding:10px 14px;margin:8px 0}
+        .report-development {background:rgba(224,127,163,.12);border:1px solid rgba(224,127,163,.5);color:#e07fa3;border-radius:10px;padding:10px 14px;margin:8px 0}
+        </style>
+        """,
+        unsafe_allow_html=True,
     )
-
-    overall, average, verdict = _player_summary_metrics(meta)
-    k1, k2, k3 = st.columns(3)
-    k1.metric("Overall Grade", overall)
-    k2.metric("Average Rating", average)
-    k3.metric("Scout Verdict", verdict)
-
-    radar = scores.get("radar", {})
-    categories = scores.get("categories", {})
-    if radar and categories:
-        c_radar, c_categories = st.columns([1.2, 1])
-        labels = list(radar)
-        values = list(radar.values())
-        with c_radar:
-            figure = go.Figure(
-                go.Scatterpolar(
-                    r=values + [values[0]],
-                    theta=labels + [labels[0]],
-                    fill="toself",
-                    fillcolor="rgba(75, 46, 131, 0.25)",
-                    line={"color": "#4B2E83", "width": 3},
-                )
-            )
-            figure.update_layout(
-                polar={"radialaxis": {"visible": True, "range": [0, 10]}},
-                showlegend=False,
-                title="Attribute Radar (/10)",
-                height=380,
-            )
-            st.plotly_chart(figure, use_container_width=True)
-        with c_categories:
-            st.subheader("Category Averages")
-            category_df = pd.DataFrame(
-                [{"Category": name, "Average (/10)": value} for name, value in categories.items()]
-            )
-            st.dataframe(category_df, use_container_width=True, hide_index=True)
-
-    render_report_sections(selected)
+    section = st.radio(
+        "Player report section",
+        ["Overview", "Ratings", "Match Moments", "Scout Observations"],
+        horizontal=True,
+        label_visibility="collapsed",
+        key="player_report_section",
+    )
+    st.divider()
+    if section == "Overview":
+        _render_player_overview(selected)
+    elif section == "Ratings":
+        _render_player_ratings(selected)
+    elif section == "Match Moments":
+        _render_player_moments(selected)
+    else:
+        _render_player_observations(selected)
 
 
 def recruitment_dashboard_page() -> None:

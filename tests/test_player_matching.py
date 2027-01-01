@@ -56,6 +56,16 @@ class PlayerMatchingTests(unittest.TestCase):
             ("8/10", "7.6/10", "SIGN"),
         )
 
+    def test_player_report_includes_overview_ratings_moments_and_observations(self):
+        repository_root = Path(__file__).resolve().parents[1]
+        report = load_json_reports(repository_root / "02-player-profiles" / "data", "player")[0]
+
+        self.assertEqual(report["meta"]["verdict"], "SIGN / SHORTLIST")
+        self.assertEqual(report["profile"]["height"], "184cm")
+        self.assertEqual(report["ratings"]["attributes"]["Pace"]["score"], 6)
+        self.assertEqual(report["match_moments"]["events"]["36"]["tag"], "Long Passing")
+        self.assertEqual(len(report["observations"]["recommendations"]), 4)
+
 
 if __name__ == "__main__":
     unittest.main()
