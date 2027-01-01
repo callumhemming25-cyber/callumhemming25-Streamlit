@@ -1,13 +1,13 @@
-"""Football analytics portfolio with a searchable Google Drive scout-report page.
+"""Football analytics portfolio with JSON report pages and Google Drive scouting.
 
 Run locally with: streamlit run streamlit_app.py
 """
 
+import json
 import re
 import unicodedata
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -26,30 +26,33 @@ st.set_page_config(
 )
 
 
-@st.cache_data
-def load_opposition_data() -> pd.DataFrame:
-    """Return sample league-wide pressing data for the demo dashboard."""
-    data = [
-        ("Dorking Wanderers", 7.8, 9.4, 310, "High Press"),
-        ("Truro City", 9.2, 8.1, 345, "High Press"),
-        ("Port Vale", 10.4, 6.8, 390, "Mid-Block"),
-        ("Bristol Rovers", 12.6, 5.2, 440, "Low Block"),
-        ("Horsham", 11.8, 6.1, 415, "Mid-Block"),
-        ("Weston-super-Mare", 13.5, 4.9, 465, "Low Block"),
-        ("Aldershot Town", 8.5, 8.9, 330, "High Press"),
-        ("Barnet", 9.9, 7.4, 370, "Mid-Block"),
-        ("York City", 11.1, 5.8, 405, "Mid-Block"),
-        ("Woking", 14.2, 4.3, 490, "Low Block"),
-    ]
-    return pd.DataFrame(
-        data,
-        columns=["Team", "PPDA", "High Turnovers / 90", "Passes Allowed / 90", "Block Archetype"],
-    )
+PLAYER_REPORTS = Path(__file__).resolve().parent / "02-player-profiles" / "data"
+OPPOSITION_REPORTS = Path(__file__).resolve().parent / "01-opposition-analysis" / "data"
+
+
+def load_json_reports(folder_path: Path, expected_type: str) -> list[dict]:
+    """Load local reports filtered by their report_type field."""
+    if not folder_path.exists():
+        return []
+
+    reports = []
+    for path in sorted(folder_path.glob("*.json")):
+        report = json.loads(path.read_text(encoding="utf-8"))
+        if report.get("report_type") == expected_type:
+            reports.append(report)
+    return reports
+
+
+def render_report_sections(report: dict) -> None:
+    for section in report.get("sections", []):
+        with st.expander(section.get("title", "Report section"), expanded=True):
+            for item in section.get("items", []):
+                st.markdown(f"* {item}")
 
 
 @st.cache_data
 def load_scouting_data() -> pd.DataFrame:
-    """Return sample player data for the demo profile and recruitment pages."""
+    """Provide the existing sample shortlist for the recruitment dashboard."""
     data = [
         ("Alfie Rutherford", "Dorking Wanderers", "Striker", 28, 1620, 0.54, 0.19, 1.4, 2.8, 17.5, 4.9, 68, "Sign"),
         ("Ellis Harrison", "Bristol Rovers", "Striker", 32, 1180, 0.31, 0.08, 0.8, 1.2, 11.4, 5.6, 52, "Monitor"),
@@ -86,6 +89,15 @@ PLAYER_METRICS = [
     "Aerial Duels Won / 90",
     "Pass Completion %",
 ]
+
+
+def _player_summary_metrics(meta: dict) -> tuple[str, str, str]:
+    summary = str(meta.get("summary_tag", ""))
+    ratings = re.findall(r"(\d+(?:\.\d+)?)\s*/\s*10", summary)
+    verdict = summary.split("(", maxsplit=1)[0].strip() or meta.get("verdict", "—")
+    overall = f"{ratings[0]}/10" if ratings else meta.get("overall_grade", "—")
+    average = f"{ratings[1]}/10" if len(ratings) > 1 else meta.get("average_rating", "—")
+    return overall, average, verdict
 
 
 def _get_sheet_player_names(scouting_df: pd.DataFrame) -> tuple[list[str], str | None]:
@@ -238,80 +250,91 @@ def identify_pdf_players(
 
 def opposition_analysis_page() -> None:
     st.title("🛡️ Opposition Analysis")
-    st.caption("Pre-match pressing intensity & build-up disruption profile (sample data).")
-    df = load_opposition_data()
-    teams = df["Team"].tolist()
-    target_team = st.sidebar.selectbox(
-        "Highlight Opponent", teams, index=teams.index("Port Vale")
-    )
-    avg_ppda = df["PPDA"].mean()
-    avg_ht = df["High Turnovers / 90"].mean()
-    target_row = df.loc[df["Team"] == target_team].iloc[0]
+    reports = load_json_reports(OPPOSITION_REPORTS, "opposition")
+    if not reports:
+        st.info("No opposition JSON reports found in `01-opposition-analysis/data/`.")
+        return
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Opponent", target_row["Team"])
-    c2.metric("PPDA", f"{target_row['PPDA']:.1f}", delta=f"{target_row['PPDA'] - avg_ppda:+.1f} vs avg", delta_color="inverse")
-    c3.metric("High Turnovers / 90", f"{target_row['High Turnovers / 90']:.1f}", delta=f"{target_row['High Turnovers / 90'] - avg_ht:+.1f} vs avg")
-    c4.metric("Block Archetype", target_row["Block Archetype"])
-    st.divider()
-
-    df["Status"] = np.where(df["Team"] == target_team, "Selected Opponent", "League Baseline")
-    fig = px.scatter(
-        df,
-        x="PPDA",
-        y="High Turnovers / 90",
-        color="Status",
-        color_discrete_map={"Selected Opponent": "#e63946", "League Baseline": "#457b9d"},
-        text="Team",
-        size="Passes Allowed / 90",
-        hover_data=["Block Archetype", "Passes Allowed / 90"],
-        template="plotly_white",
-        height=500,
+    selected = st.sidebar.selectbox(
+        "Select Opposition Report",
+        reports,
+        format_func=lambda report: (
+            f"{report.get('meta', {}).get('title', 'Untitled')} "
+            f"({report.get('meta', {}).get('date', '')})"
+        ),
     )
-    fig.update_traces(textposition="top center", marker=dict(line=dict(width=1, color="white")))
-    fig.add_vline(x=avg_ppda, line_dash="dash", line_color="gray", annotation_text="League Avg PPDA")
-    fig.add_hline(y=avg_ht, line_dash="dash", line_color="gray", annotation_text="League Avg Turnovers")
-    fig.update_xaxes(autorange="reversed", title="PPDA (Lower = More Aggressive Press)")
-    st.plotly_chart(fig, use_container_width=True)
-    st.subheader("League Pressing Table")
-    st.dataframe(df.drop(columns=["Status"]).sort_values("PPDA"), use_container_width=True, hide_index=True)
+    meta = selected.get("meta", {})
+    formation = meta.get("position_or_formation") or meta.get("formation", "")
+    fixture = meta.get("age_or_score") or meta.get("fixture", "")
+    st.caption(
+        f"{fixture} | {meta.get('date', '')} | {meta.get('competition', '')} | "
+        f"Formation: {formation}"
+    )
+    render_report_sections(selected)
 
 
 def player_profiles_page() -> None:
     st.title("📋 Player Profiles")
-    st.caption("Positional percentile rankings benchmarked against the sample player pool.")
-    df = load_scouting_data()
-    selected_player = st.sidebar.selectbox("Select Player", options=df["Player"].tolist())
-    player_row = df.loc[df["Player"] == selected_player].iloc[0]
-    peer_df = df[df["Position"] == player_row["Position"]]
-    percentiles = [int(round(peer_df[m].rank(pct=True).loc[player_row.name] * 100)) for m in PLAYER_METRICS]
-    raw_values = [player_row[m] for m in PLAYER_METRICS]
+    reports = load_json_reports(PLAYER_REPORTS, "player")
+    if not reports:
+        st.info("No player JSON reports found in `02-player-profiles/data/`.")
+        return
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Club", player_row["Club"])
-    c2.metric("Position", player_row["Position"])
-    c3.metric("Age / Mins", f"{player_row['Age']} yrs | {player_row['Minutes']:,}'")
-    c4.metric("Scout Verdict", player_row["Verdict"])
-    st.divider()
-
-    colors = ["#2a9d8f" if p >= 75 else "#e9c46a" if p >= 40 else "#e76f51" for p in percentiles]
-    fig = go.Figure(go.Bar(
-        x=percentiles,
-        y=PLAYER_METRICS,
-        orientation="h",
-        marker_color=colors,
-        text=[f"{p}th ({r})" for p, r in zip(percentiles, raw_values)],
-        textposition="outside",
-    ))
-    fig.add_vline(x=50, line_dash="dash", line_color="gray", annotation_text="Median (50th)")
-    fig.update_layout(
-        title=f"{selected_player} — Percentile Rank vs. {player_row['Position']}s",
-        xaxis=dict(title="Percentile Rank (0–100)", range=[0, 118]),
-        yaxis=dict(autorange="reversed"),
-        template="plotly_white",
-        height=460,
+    selected = st.sidebar.selectbox(
+        "Select Player Report",
+        reports,
+        format_func=lambda report: (
+            f"{report.get('meta', {}).get('title', 'Untitled')} "
+            f"({report.get('meta', {}).get('club', 'Unknown club')})"
+        ),
     )
-    st.plotly_chart(fig, use_container_width=True)
+    meta = selected.get("meta", {})
+    scores = selected.get("scores", {})
+    position = meta.get("position_or_formation") or meta.get("position", "")
+    age = meta.get("age_or_score") or meta.get("age", "")
+    date = meta.get("date_scouted") or meta.get("date", "")
+    st.caption(
+        f"{position} | {meta.get('club', '')} | {age} | "
+        f"Scouted: {date} vs {meta.get('opponent', '')}"
+    )
+
+    overall, average, verdict = _player_summary_metrics(meta)
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Overall Grade", overall)
+    k2.metric("Average Rating", average)
+    k3.metric("Scout Verdict", verdict)
+
+    radar = scores.get("radar", {})
+    categories = scores.get("categories", {})
+    if radar and categories:
+        c_radar, c_categories = st.columns([1.2, 1])
+        labels = list(radar)
+        values = list(radar.values())
+        with c_radar:
+            figure = go.Figure(
+                go.Scatterpolar(
+                    r=values + [values[0]],
+                    theta=labels + [labels[0]],
+                    fill="toself",
+                    fillcolor="rgba(75, 46, 131, 0.25)",
+                    line={"color": "#4B2E83", "width": 3},
+                )
+            )
+            figure.update_layout(
+                polar={"radialaxis": {"visible": True, "range": [0, 10]}},
+                showlegend=False,
+                title="Attribute Radar (/10)",
+                height=380,
+            )
+            st.plotly_chart(figure, use_container_width=True)
+        with c_categories:
+            st.subheader("Category Averages")
+            category_df = pd.DataFrame(
+                [{"Category": name, "Average (/10)": value} for name, value in categories.items()]
+            )
+            st.dataframe(category_df, use_container_width=True, hide_index=True)
+
+    render_report_sections(selected)
 
 
 def recruitment_dashboard_page() -> None:

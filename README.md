@@ -1,6 +1,6 @@
 # Football Analytics Portfolio
 
-A multi-page Streamlit app for opposition analysis, player profiles, recruitment shortlists, and live scout reports from Google Sheets and Google Drive. The first three analytics pages currently use demonstration data; the **Scout Reports (Drive)** page reads the configured live sheet and PDF folder.
+A multi-page Streamlit app for JSON-based player and opposition scouting reports, a recruitment shortlist, and live scout reports from Google Sheets and Google Drive. Player and opposition pages render committed reports from `02-player-profiles/data/` and `01-opposition-analysis/data/`. The recruitment shortlist remains on its existing sample data while its JSON format is developed.
 
 ## Run locally
 
@@ -37,4 +37,4 @@ client_x509_cert_url = "..."
 
 Use the complete service-account JSON values from Google Cloud; never put the private key in source control. The sheet URL and folder ID are separate settings—the folder ID is the portion after `/folders/` in its Drive URL. `GOOGLE_SHEET_WORKSHEET_INDEX` is zero-based, so `0` loads the first worksheet. The Google Sheet and PDF list/text are cached for ten minutes. PDFs are listed across all Drive API result pages; extraction errors are displayed per file so other reports still load.
 
-The app's Google Sheet preview is separate from the sample data used by the demo profile/recruitment charts. The live sheet can use any column layout for preview; the demo charts continue to use their built-in example schema.
+The Google Sheet preview is separate from the JSON report pages. Add player reports with `"report_type": "player"` to `02-player-profiles/data/` and opposition reports with `"report_type": "opposition"` to `01-opposition-analysis/data/`; each page only loads reports matching its type. The Google Sheet can use any column layout for preview.

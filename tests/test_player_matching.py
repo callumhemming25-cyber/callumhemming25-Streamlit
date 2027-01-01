@@ -1,7 +1,14 @@
-import pandas as pd
+from pathlib import Path
 import unittest
 
-from streamlit_app import _names_in_text, identify_pdf_players
+import pandas as pd
+
+from streamlit_app import (
+    _names_in_text,
+    _player_summary_metrics,
+    identify_pdf_players,
+    load_json_reports,
+)
 
 
 class PlayerMatchingTests(unittest.TestCase):
@@ -33,6 +40,21 @@ class PlayerMatchingTests(unittest.TestCase):
 
         self.assertEqual(name_column, "Player Name")
         self.assertEqual(identified["Player"].tolist(), ["Alex Jones", "Alex Jones"])
+
+    def test_local_json_reports_are_filtered_by_report_type(self):
+        repository_root = Path(__file__).resolve().parents[1]
+
+        players = load_json_reports(repository_root / "02-player-profiles" / "data", "player")
+        opposition = load_json_reports(repository_root / "01-opposition-analysis" / "data", "opposition")
+
+        self.assertEqual([report["meta"]["title"] for report in players], ["Max Kinsey"])
+        self.assertEqual([report["meta"]["title"] for report in opposition], ["Truro City"])
+
+    def test_player_summary_metrics_match_report_schema(self):
+        self.assertEqual(
+            _player_summary_metrics({"summary_tag": "SIGN (8/10 | Avg 7.6/10)"}),
+            ("8/10", "7.6/10", "SIGN"),
+        )
 
 
 if __name__ == "__main__":
