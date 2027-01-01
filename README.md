@@ -39,6 +39,6 @@ Use the complete service-account JSON values from Google Cloud; never put the pr
 
 The Google Sheet preview is separate from the JSON report pages. Add player reports with `"report_type": "player"` to `02-player-profiles/data/` and opposition reports with `"report_type": "opposition"` to `01-opposition-analysis/data/`; each page only loads reports matching its type. The Google Sheet can use any column layout for preview.
 
-Player JSON reports can include `profile`, grouped `ratings`, `match_moments`, and `observations` to populate the four player-report views: Overview, Ratings, Match Moments, and Scout Observations. Missing optional fields are shown as empty sections rather than replaced with sample report data.
+Player JSON reports can include `profile`, grouped `ratings`, `match_flow`, `tactical_role`, and `observations` to populate the Overview, Ratings, and Scout Observations views. Match flow and tactical role are shown as cards in Overview. Missing optional fields are shown as empty sections rather than replaced with sample report data.
 
 The read-only Opposition Analysis portal combines reports by `meta.opposition` and offers filters for report type and included matches. New opposition reports can organize content under `screen1` (threats, strengths, weaknesses, recommendations), `screen2` (phases, set plays, evidenced moments), and `screen3` (line-up, player notes, substitutions). Existing `sections`-based opposition JSON remains readable and is mapped into the portal where possible; missing line-ups and moments are shown as unrecorded.

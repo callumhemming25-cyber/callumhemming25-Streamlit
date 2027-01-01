@@ -67,7 +67,9 @@ class PlayerMatchingTests(unittest.TestCase):
         self.assertEqual(report["meta"]["verdict"], "SIGN / SHORTLIST")
         self.assertEqual(report["profile"]["height"], "184cm")
         self.assertEqual(report["ratings"]["attributes"]["Pace"]["score"], 6)
-        self.assertEqual(report["match_moments"]["events"]["36"]["tag"], "Long Passing")
+        self.assertEqual(report["match_flow"], "Truro City ball-dominant with high territorial control. Tempo dictated by Kinsey.")
+        self.assertEqual(report["tactical_role"], "Central CB in a 3-5-2 in possession, 5-3-2 out of possession, playing a high line.")
+        self.assertNotIn("match_moments", report)
         self.assertEqual(len(report["observations"]["recommendations"]), 4)
 
     def test_opposition_portal_adapts_existing_sections_report(self):

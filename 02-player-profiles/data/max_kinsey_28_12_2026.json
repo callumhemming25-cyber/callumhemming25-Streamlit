@@ -90,36 +90,8 @@
     ],
     "summary": "Ball-playing centre back who dictates tempo for a ball-dominant Truro City side. Recommended to sign or shortlist, with pace in wide 1v1s and set-piece marking as the main areas to work on."
   },
-  "match_moments": {
-    "match_flow": "Truro City ball-dominant with high territorial control. Tempo dictated by Kinsey.",
-    "tactical_role": "Central CB in a 3-5-2 in possession, 5-3-2 out of possession, playing a high line.",
-    "events": {
-      "1": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "3": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "5": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "7": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "12": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "13": {"type": "development", "note": "Isolated 1v1 out wide and beaten.", "tag": "1v1 Defending / Pace"},
-      "15": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "17": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "18": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "29": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "34": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "36": {"type": "strength", "note": "Direct long ball creating a chance.", "tag": "Long Passing"},
-      "44": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "47": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "49": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "54": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "56": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "58": {"type": "development", "note": "Set-piece goal conceded by his man.", "tag": "Set-piece marking"},
-      "63": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
-      "65": {"type": "development", "note": "Isolated 1v1 out wide and beaten.", "tag": "1v1 Defending / Pace"},
-      "74": {"type": "development", "note": "Man won first contact.", "tag": "Aerial duels"},
-      "82": {"type": "strength", "note": "\"Bait the press\".", "tag": "Vision / Ball Control"},
-      "86": {"type": "strength", "note": "Turn under pressure and low cross.", "tag": "Ball Control"},
-      "91": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""}
-    }
-  },
+  "match_flow": "Truro City ball-dominant with high territorial control. Tempo dictated by Kinsey.",
+  "tactical_role": "Central CB in a 3-5-2 in possession, 5-3-2 out of possession, playing a high line.",
   "observations": {
     "strengths": [
       {

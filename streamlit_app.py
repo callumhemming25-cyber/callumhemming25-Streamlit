@@ -327,6 +327,20 @@ def _render_player_overview(report: dict) -> None:
         if value:
             columns[index % len(columns)].markdown(f"**{label}:** {value}")
 
+    match_flow = report.get("match_flow", "")
+    tactical_role = report.get("tactical_role", "")
+    match_columns = st.columns(2)
+    for column, label, value in (
+        (match_columns[0], "Match flow", match_flow),
+        (match_columns[1], "Tactical role", tactical_role),
+    ):
+        if value:
+            column.markdown(
+                f'<div class="player-context-card"><div class="player-context-label">'
+                f'{label}</div>{html.escape(str(value))}</div>',
+                unsafe_allow_html=True,
+            )
+
     st.divider()
     left, right = st.columns([1.1, 1])
     with left:
@@ -416,93 +430,6 @@ def _render_player_ratings(report: dict) -> None:
             st.subheader(title)
             for item in items:
                 st.markdown(f'<div class="{class_name}">{html.escape(str(item))}</div>', unsafe_allow_html=True)
-
-
-def _render_player_moments(report: dict) -> None:
-    moments = report.get("match_moments", {})
-    if moments.get("match_flow"):
-        st.info(moments["match_flow"])
-    if moments.get("tactical_role"):
-        st.caption(moments["tactical_role"])
-
-    events = moments.get("events", {})
-    if not events:
-        st.info("No match moments are available in this report.")
-        return
-
-    minutes = sorted(int(minute) for minute in events)
-    default_minute = 36 if 36 in minutes else minutes[0]
-    report_key = re.sub(
-        r"[^a-zA-Z0-9_-]+",
-        "_",
-        str(report.get("meta", {}).get("title", "report")),
-    )
-    selected_minute = st.select_slider(
-        "Pick a match minute",
-        options=minutes,
-        value=default_minute,
-        format_func=lambda minute: f"{minute}'",
-        key=f"player_match_minute_{report_key}",
-    )
-
-    figure = go.Figure()
-    figure.add_shape(
-        type="line",
-        x0=0,
-        x1=max(91, minutes[-1]),
-        y0=0,
-        y1=0,
-        line={"color": "#2a4a70", "width": 3},
-    )
-    for kind, color, label, y_value in (
-        ("strength", "#8ce1d3", "Key strength", 0.3),
-        ("development", "#e07fa3", "Development area", -0.3),
-    ):
-        matching = [
-            minute
-            for minute in minutes
-            if events[str(minute)].get("type") == kind
-        ]
-        if matching:
-            figure.add_trace(
-                go.Scatter(
-                    x=matching,
-                    y=[y_value] * len(matching),
-                    mode="markers+text",
-                    text=[f"{minute}'" for minute in matching],
-                    textposition="top center",
-                    name=label,
-                    marker={
-                        "size": [20 if minute == selected_minute else 14 for minute in matching],
-                        "color": color,
-                    },
-                    customdata=matching,
-                    hovertemplate="%{customdata}'<extra></extra>",
-                )
-            )
-    figure.update_layout(
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        height=260,
-        xaxis={
-            "range": [-2, max(93, minutes[-1] + 2)],
-            "tickvals": [0, 22, 45, 68, 90],
-            "ticksuffix": "'",
-            "color": "#c9d0d2",
-            "gridcolor": "#2a4a70",
-        },
-        yaxis={"visible": False, "range": [-0.8, 0.8]},
-        legend={"orientation": "h", "y": 1.15, "font": {"color": "#c9d0d2"}},
-        margin={"l": 10, "r": 10, "t": 35, "b": 10},
-    )
-    st.plotly_chart(figure, use_container_width=True, key="player_match_timeline")
-
-    event = events[str(selected_minute)]
-    kind = event.get("type", "strength")
-    label = "Key strength" if kind == "strength" else "Development area"
-    tag = f" · {event['tag']}" if event.get("tag") else ""
-    st.markdown(f"**{selected_minute}' · {label}{tag}**")
-    st.write(event.get("note", ""))
 
 
 def _render_player_observations(report: dict) -> None:
@@ -1119,6 +1046,8 @@ def player_profiles_page() -> None:
         .player-report-score {display:inline-block;background:#0c2340;border:1px solid #6db9ab;border-radius:14px;padding:8px 20px;text-align:center}
         .player-report-score strong {font-size:2rem;color:#8ce1d3}
         .player-report-score small {display:block;color:#c9d0d2;letter-spacing:.12em}
+        .player-context-card {background:#000522;border:1px solid #2a4a70;border-radius:14px;padding:18px;margin:12px 0}
+        .player-context-label {color:#8ce1d3;font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;font-weight:700;margin-bottom:8px}
         .report-strength {background:rgba(109,185,171,.12);border:1px solid rgba(109,185,171,.5);color:#8ce1d3;border-radius:10px;padding:10px 14px;margin:8px 0}
         .report-development {background:rgba(224,127,163,.12);border:1px solid rgba(224,127,163,.5);color:#e07fa3;border-radius:10px;padding:10px 14px;margin:8px 0}
         </style>
@@ -1127,18 +1056,16 @@ def player_profiles_page() -> None:
     )
     section = st.radio(
         "Player report section",
-        ["Overview", "Ratings", "Match Moments", "Scout Observations"],
+        ["Overview", "Ratings", "Scout Observations"],
         horizontal=True,
         label_visibility="collapsed",
-        key="player_report_section",
+        key="player_report_section_v2",
     )
     st.divider()
     if section == "Overview":
         _render_player_overview(selected)
     elif section == "Ratings":
         _render_player_ratings(selected)
-    elif section == "Match Moments":
-        _render_player_moments(selected)
     else:
         _render_player_observations(selected)
 
