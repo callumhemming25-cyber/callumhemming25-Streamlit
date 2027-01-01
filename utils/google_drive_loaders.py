@@ -1,6 +1,7 @@
 """Read-only helpers for loading scouting data from Google Sheets and Drive."""
 
 import io
+from collections.abc import Mapping
 from typing import Any
 
 import gspread
@@ -21,7 +22,11 @@ PDF_COLUMNS = ["File Name", "Link", "Text", "Error"]
 def google_secrets_configured() -> bool:
     """Return whether the service-account secrets needed for Google access exist."""
     credentials: Any = st.secrets.get("gcp_service_account", {})
-    return isinstance(credentials, dict) and bool(credentials.get("client_email")) and bool(credentials.get("private_key"))
+    return (
+        isinstance(credentials, Mapping)
+        and bool(credentials.get("client_email"))
+        and bool(credentials.get("private_key"))
+    )
 
 
 def _get_credentials():

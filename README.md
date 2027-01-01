@@ -13,7 +13,7 @@ uv run streamlit run streamlit_app.py
 
 ## Connect Google Sheets and Drive
 
-1. Create a Google Cloud service account and enable the **Google Drive API**. The app uses read-only Drive and Sheets scopes.
+1. Create a Google Cloud service account and enable both the **Google Drive API** and **Google Sheets API**. The app uses read-only Drive and Sheets scopes.
 2. Share the Google Sheet and the Drive folder containing the PDF reports with the service account's `client_email` as a Viewer. If the folder is in a shared drive, the service account must also have access there.
 3. In Streamlit, open **Settings → Secrets**. For local development, the same TOML can be saved as `.streamlit/secrets.toml` (do not commit that file). Configure:
 
