@@ -350,3 +350,12 @@ def scout_reports_page() -> None:
     if matches == 0:
         st.info("No PDF reports matched your search term.")
 )
+
+pages = {
+    "Scouting & Analytics": [
+        st.Page(opposition_analysis_page, title="Opposition Analysis", icon="🛡️", default=True),
+        st.Page(player_profiles_page, title="Player Profiles", icon="📋"),
+        st.Page(recruitment_dashboard_page, title="Recruitment Dashboard", icon="🎯"),
+        st.Page(scout_reports_page, title="Scout Reports (PDFs)", icon="📄"),
+    ]
+}
