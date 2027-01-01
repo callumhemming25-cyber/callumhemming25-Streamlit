@@ -112,14 +112,29 @@ def _get_sheet_player_names(scouting_df: pd.DataFrame) -> tuple[list[str], str |
 
 def _names_in_text(text: str, player_names: list[str]) -> list[str]:
     """Return exact, whole-name matches, preferring longer names over nested ones."""
-    found = [
-        name for name in player_names
-        if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, flags=re.IGNORECASE)
-    ]
+    normalized_text = re.sub(r"[\s_-]+", " ", text).casefold()
+    found = []
+    for name in player_names:
+        normalized_name = re.sub(r"[\s_-]+", " ", name).casefold()
+        if re.search(rf"(?<!\w){re.escape(normalized_name)}(?!\w)", normalized_text):
+            found.append(name)
     if not found:
         return []
-    longest = max(len(name) for name in found)
-    return [name for name in found if len(name) == longest]
+
+    specific_matches = []
+    for name in found:
+        normalized_name = re.sub(r"[\s_-]+", " ", name).casefold()
+        contained_in_longer_name = any(
+            name != other
+            and re.search(
+                rf"(?<!\w){re.escape(normalized_name)}(?!\w)",
+                re.sub(r"[\s_-]+", " ", other).casefold(),
+            )
+            for other in found
+        )
+        if not contained_in_longer_name:
+            specific_matches.append(name)
+    return specific_matches
 
 
 def identify_pdf_players(
