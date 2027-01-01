@@ -1,92 +1,26 @@
-report_type
-:
-"opposition"
-
-
-meta
-:
 {
-
-title
-:
-""
-
-club
-:
-""
-
-position_or_formation
-:
-""
-
-age_or_score
-:
-""
-
-date
-:
-""
-
-opponent
-:
-""
-
-competition
-:
-""
-
-scout
-:
-""
-
-summary_tag
-:
-""
-
-scores
-:
-{}
-
-
-sections
-:
-[
-
-
-0
-:
-{
-
-title
-:
-"Key Threats"
-
-items
-:
-[]
-
-
-1
-:
-{
-
-title
-:
-"Weaknesses"
-
-items
-:
-[]
-
-
-2
-:
-{
-
-title
-:
-"How to Play Against Them"
-
-items
-:
-[]
+  "report_type": "opposition",
+  "meta": {
+    "title": "",
+    "club": "",
+    "position_or_formation": "",
+    "date": "",
+    "opponent": "",
+    "competition": "",
+    "scout": "",
+    "summary_tag": "",
+  "sections": [
+    {
+      "title": "Key Threats",
+      "items": []
+    },
+    {
+      "title": "Weaknesses",
+      "items": []
+    },
+    {
+      "title": "How to Play Against Them",
+      "items": []
+    }
+  ]
+}
