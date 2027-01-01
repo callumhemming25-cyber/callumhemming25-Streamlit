@@ -1,13 +1,6 @@
-"""
-Football Analytics Portfolio — Multi-Page Streamlit App
--------------------------------------------------------
-Combines three core scouting lanes using st.navigation():
-  1. Opposition Analysis (PPDA vs. High Turnovers)
-  2. Player Profiles (Positional Percentile Ranks)
-  3. Recruitment Dashboard (Filterable Shortlist & Scatter Plot)
+"""Football analytics portfolio with a searchable Google Drive scout-report page.
 
-Run locally:
-    streamlit run app.py
+Run locally with: streamlit run streamlit_app.py
 """
 
 import numpy as np
@@ -16,6 +9,12 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+from utils.google_drive_loaders import (
+    google_secrets_configured,
+    load_google_sheet,
+    load_pdfs_from_folder,
+)
+
 st.set_page_config(
     page_title="Football Analytics Portfolio",
     page_icon="⚽",
@@ -23,12 +22,9 @@ st.set_page_config(
 )
 
 
-# ---------------------------------------------------------------------------
-# SHARED DATA LOADERS (Replace with pd.read_csv(...) when ready)
-# ---------------------------------------------------------------------------
 @st.cache_data
 def load_opposition_data() -> pd.DataFrame:
-    """Mock league-wide pressing data for demonstration."""
+    """Return sample league-wide pressing data for the demo dashboard."""
     data = [
         ("Dorking Wanderers", 7.8, 9.4, 310, "High Press"),
         ("Truro City", 9.2, 8.1, 345, "High Press"),
@@ -43,19 +39,13 @@ def load_opposition_data() -> pd.DataFrame:
     ]
     return pd.DataFrame(
         data,
-        columns=[
-            "Team",
-            "PPDA",
-            "High Turnovers / 90",
-            "Passes Allowed / 90",
-            "Block Archetype",
-        ],
+        columns=["Team", "PPDA", "High Turnovers / 90", "Passes Allowed / 90", "Block Archetype"],
     )
 
 
 @st.cache_data
 def load_scouting_data() -> pd.DataFrame:
-    """Mock scouting & per-90 player pool for Profiles and Recruitment."""
+    """Return sample player data for the demo profile and recruitment pages."""
     data = [
         ("Alfie Rutherford", "Dorking Wanderers", "Striker", 28, 1620, 0.54, 0.19, 1.4, 2.8, 17.5, 4.9, 68, "Sign"),
         ("Ellis Harrison", "Bristol Rovers", "Striker", 32, 1180, 0.31, 0.08, 0.8, 1.2, 11.4, 5.6, 52, "Monitor"),
@@ -76,52 +66,43 @@ def load_scouting_data() -> pd.DataFrame:
     return pd.DataFrame(
         data,
         columns=[
-            "Player",
-            "Club",
-            "Position",
-            "Age",
-            "Minutes",
-            "xG / 90",
-            "xA / 90",
-            "Key Passes / 90",
-            "Progressive Carries / 90",
-            "Pressures / 90",
-            "Aerial Duels Won / 90",
-            "Pass Completion %",
-            "Verdict",
+            "Player", "Club", "Position", "Age", "Minutes", "xG / 90", "xA / 90",
+            "Key Passes / 90", "Progressive Carries / 90", "Pressures / 90",
+            "Aerial Duels Won / 90", "Pass Completion %", "Verdict",
         ],
     )
 
 
-# ---------------------------------------------------------------------------
-# PAGE 1: OPPOSITION ANALYSIS
-# ---------------------------------------------------------------------------
+PLAYER_METRICS = [
+    "xG / 90",
+    "xA / 90",
+    "Key Passes / 90",
+    "Progressive Carries / 90",
+    "Pressures / 90",
+    "Aerial Duels Won / 90",
+    "Pass Completion %",
+]
+
+
 def opposition_analysis_page() -> None:
     st.title("🛡️ Opposition Analysis")
     st.caption("Pre-match pressing intensity & build-up disruption profile (sample data).")
-
     df = load_opposition_data()
-
+    teams = df["Team"].tolist()
     target_team = st.sidebar.selectbox(
-        "Highlight Opponent",
-        options=df["Team"].tolist(),
-        index=df["Team"].tolist().index("Port Vale"),
+        "Highlight Opponent", teams, index=teams.index("Port Vale")
     )
-
     avg_ppda = df["PPDA"].mean()
     avg_ht = df["High Turnovers / 90"].mean()
     target_row = df.loc[df["Team"] == target_team].iloc[0]
 
-    # KPI Row
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Opponent", target_row["Team"])
     c2.metric("PPDA", f"{target_row['PPDA']:.1f}", delta=f"{target_row['PPDA'] - avg_ppda:+.1f} vs avg", delta_color="inverse")
     c3.metric("High Turnovers / 90", f"{target_row['High Turnovers / 90']:.1f}", delta=f"{target_row['High Turnovers / 90'] - avg_ht:+.1f} vs avg")
     c4.metric("Block Archetype", target_row["Block Archetype"])
-
     st.divider()
 
-    # Interactive Pressing Scatter Plot
     df["Status"] = np.where(df["Team"] == target_team, "Selected Opponent", "League Baseline")
     fig = px.scatter(
         df,
@@ -140,61 +121,36 @@ def opposition_analysis_page() -> None:
     fig.add_hline(y=avg_ht, line_dash="dash", line_color="gray", annotation_text="League Avg Turnovers")
     fig.update_xaxes(autorange="reversed", title="PPDA (Lower = More Aggressive Press)")
     st.plotly_chart(fig, use_container_width=True)
-
     st.subheader("League Pressing Table")
     st.dataframe(df.drop(columns=["Status"]).sort_values("PPDA"), use_container_width=True, hide_index=True)
 
 
-# ---------------------------------------------------------------------------
-# PAGE 2: PLAYER PROFILES
-# ---------------------------------------------------------------------------
 def player_profiles_page() -> None:
     st.title("📋 Player Profiles")
     st.caption("Positional percentile rankings benchmarked against the sample player pool.")
-
     df = load_scouting_data()
-    metrics = [
-        "xG / 90",
-        "xA / 90",
-        "Key Passes / 90",
-        "Progressive Carries / 90",
-        "Pressures / 90",
-        "Aerial Duels Won / 90",
-        "Pass Completion %",
-    ]
-
     selected_player = st.sidebar.selectbox("Select Player", options=df["Player"].tolist())
     player_row = df.loc[df["Player"] == selected_player].iloc[0]
+    peer_df = df[df["Position"] == player_row["Position"]]
+    percentiles = [int(round(peer_df[m].rank(pct=True).loc[player_row.name] * 100)) for m in PLAYER_METRICS]
+    raw_values = [player_row[m] for m in PLAYER_METRICS]
 
-    # Calculate percentiles within the player's position group
-    peer_df = df[df["Position"] == player_row["Position"]].copy()
-    percentiles = [
-        int(round(peer_df[m].rank(pct=True).loc[player_row.name] * 100))
-        for m in metrics
-    ]
-    raw_values = [player_row[m] for m in metrics]
-
-    # Header Summary
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Club", player_row["Club"])
     c2.metric("Position", player_row["Position"])
     c3.metric("Age / Mins", f"{player_row['Age']} yrs | {player_row['Minutes']:,}'")
     c4.metric("Scout Verdict", player_row["Verdict"])
-
     st.divider()
 
-    # Horizontal Percentile Bar Chart
     colors = ["#2a9d8f" if p >= 75 else "#e9c46a" if p >= 40 else "#e76f51" for p in percentiles]
-    fig = go.Figure(
-        go.Bar(
-            x=percentiles,
-            y=metrics,
-            orientation="h",
-            marker_color=colors,
-            text=[f"{p}th  ({r})" for p, r in zip(percentiles, raw_values)],
-            textposition="outside",
-        )
-    )
+    fig = go.Figure(go.Bar(
+        x=percentiles,
+        y=PLAYER_METRICS,
+        orientation="h",
+        marker_color=colors,
+        text=[f"{p}th ({r})" for p, r in zip(percentiles, raw_values)],
+        textposition="outside",
+    ))
     fig.add_vline(x=50, line_dash="dash", line_color="gray", annotation_text="Median (50th)")
     fig.update_layout(
         title=f"{selected_player} — Percentile Rank vs. {player_row['Position']}s",
@@ -206,55 +162,34 @@ def player_profiles_page() -> None:
     st.plotly_chart(fig, use_container_width=True)
 
 
-# ---------------------------------------------------------------------------
-# PAGE 3: RECRUITMENT DASHBOARD
-# ---------------------------------------------------------------------------
 def recruitment_dashboard_page() -> None:
     st.title("🎯 Recruitment Dashboard")
-    st.caption("Filter the shortlist by age, minutes, position, and compare role metrics.")
-
+    st.caption("Filter the sample shortlist by age, minutes, position, and compare role metrics.")
     df = load_scouting_data()
-    metric_options = [
-        "xG / 90",
-        "xA / 90",
-        "Key Passes / 90",
-        "Progressive Carries / 90",
-        "Pressures / 90",
-        "Aerial Duels Won / 90",
-        "Pass Completion %",
-    ]
-
     st.sidebar.header("Shortlist Filters")
     age_range = st.sidebar.slider(
-        "Age Range",
-        int(df["Age"].min()),
-        int(df["Age"].max()),
+        "Age Range", int(df["Age"].min()), int(df["Age"].max()),
         (int(df["Age"].min()), int(df["Age"].max())),
     )
     min_minutes = st.sidebar.slider("Minimum Minutes", 0, int(df["Minutes"].max()), 900, step=50)
     all_positions = sorted(df["Position"].unique().tolist())
     selected_positions = st.sidebar.multiselect("Position / Role", all_positions, default=all_positions)
-
     st.sidebar.divider()
-    x_metric = st.sidebar.selectbox("X-Axis Metric", metric_options, index=0)
-    y_metric = st.sidebar.selectbox("Y-Axis Metric", metric_options, index=4)
+    x_metric = st.sidebar.selectbox("X-Axis Metric", PLAYER_METRICS, index=0)
+    y_metric = st.sidebar.selectbox("Y-Axis Metric", PLAYER_METRICS, index=4)
 
     filtered = df[
         df["Age"].between(age_range[0], age_range[1])
         & (df["Minutes"] >= min_minutes)
-        & (df["Position"].isin(selected_positions))
+        & df["Position"].isin(selected_positions)
     ].copy()
-
-    # KPI Row
     k1, k2, k3 = st.columns(3)
     k1.metric("Shortlisted Players", len(filtered))
     k2.metric("Average Age", f"{filtered['Age'].mean():.1f}" if not filtered.empty else "—")
     k3.metric("Average Minutes", f"{filtered['Minutes'].mean():,.0f}" if not filtered.empty else "—")
-
     st.divider()
-
     if filtered.empty:
-        st.warning("No players match those filters. Broaden the sidebar sliders to view candidates.")
+        st.warning("No players match those filters. Broaden the sidebar filters to view candidates.")
         return
 
     fig = px.scatter(
@@ -270,92 +205,90 @@ def recruitment_dashboard_page() -> None:
     )
     fig.update_traces(marker=dict(line=dict(width=1, color="white")))
     st.plotly_chart(fig, use_container_width=True)
-
     st.subheader("Filtered Shortlist")
     st.dataframe(filtered.sort_values(x_metric, ascending=False), use_container_width=True, hide_index=True)
 
 
-# ---------------------------------------------------------------------------
-# NAVIGATION ROUTER
-# ---------------------------------------------------------------------------
-pages = {
-    "Scouting & Analytics": [
-        st.Page(opposition_analysis_page, title="Opposition Analysis", icon="🛡️", default=True),
-        st.Page(player_profiles_page, title="Player Profiles", icon="📋"),
-        st.Page(recruitment_dashboard_page, title="Recruitment Dashboard", icon="🎯"),
-    ]
-}
-
-nav = st.navigation(pages, position="sidebar")
-nav.run()
-
-
-from utils.google_drive_loaders import load_google_sheet, load_pdfs_from_folder
-
-# 1. Load your scouting spreadsheet
-df_scouting = load_google_sheet(st.secrets["https://docs.google.com/spreadsheets/d/1--1ek6XEFQk5ky6nvhqcLvL2Iq5Ni4PToas2Eu1O0T0/edit?gid=0#gid=0"])
-st.dataframe(df_scouting, use_container_width=True, hide_index=True)
-
-# 2. Load and search your scouting report PDFs
-df_pdfs = load_pdfs_from_folder(st.secrets["https://docs.google.com/spreadsheets/d/1--1ek6XEFQk5ky6nvhqcLvL2Iq5Ni4PToas2Eu1O0T0/edit?gid=0#gid=0"])
-search_term = st.text_input("Filter PDF scout reports by keyword (e.g., player name)")
-
-for _, row in df_pdfs.iterrows():
-    if search_term.lower() in row["File Name"].lower() or search_term.lower() in row["Text"].lower():
-        with st.expander(f"📄 {row['File Name']}"):
-            if row["Link"]:
-                st.markdown(f"[Open original PDF in Google Drive]({row['Link']})")
-            st.write(row["Text"][:1500] + ("..." if len(row["Text"]) > 1500 else ""))
-
-
-from utils.google_drive_loaders import (
-    google_secrets_configured,
-    load_google_sheet,
-    load_pdfs_from_folder,
-
 def scout_reports_page() -> None:
-    st.title("Scout Reports (Google Drive PDFs)")
-    st.caption("Live searchable feed of PDF scouting reports stored in Google Drive.")
+    st.title("📄 Scout Reports — Google Drive")
+    st.caption("Search PDF reports and inspect the configured Google Sheet. Data refreshes every 10 minutes.")
 
     if not google_secrets_configured():
-        st.warning(
-            "Add `gcp_service_account` and `DRIVE_PDF_FOLDER_ID` in "
-            "Streamlit Cloud Settings -> Secrets to load your PDFs."
-        )
+        st.warning("Configure the `[gcp_service_account]` credentials in Streamlit secrets to connect to Google.")
+        return
+
+    sheet_url = st.secrets.get("GOOGLE_SHEET_URL", "")
+    folder_id = st.secrets.get("DRIVE_PDF_FOLDER_ID", "")
+    if not sheet_url and not folder_id:
+        st.warning("Add `GOOGLE_SHEET_URL` and/or `DRIVE_PDF_FOLDER_ID` to Streamlit secrets.")
+        return
+
+    if sheet_url:
+        st.subheader("Scouting Google Sheet")
+        worksheet_index = st.secrets.get("GOOGLE_SHEET_WORKSHEET_INDEX", 0)
+        try:
+            scouting_df = load_google_sheet(sheet_url, int(worksheet_index))
+        except (TypeError, ValueError) as exc:
+            st.error(f"GOOGLE_SHEET_WORKSHEET_INDEX must be a whole number: {exc}")
+        except Exception as exc:
+            st.error(f"Could not load the Google Sheet: {exc}")
+        else:
+            if scouting_df.empty:
+                st.info("The configured worksheet has no data rows.")
+            else:
+                st.caption(f"Loaded {len(scouting_df):,} rows and {len(scouting_df.columns):,} columns.")
+                st.dataframe(scouting_df, use_container_width=True, hide_index=True)
+    else:
+        st.info("No `GOOGLE_SHEET_URL` is configured; showing Drive PDFs only.")
+
+    st.divider()
+    st.subheader("PDF Scout Reports")
+    if not folder_id:
+        st.info("No `DRIVE_PDF_FOLDER_ID` is configured; showing the Google Sheet only.")
         return
 
     try:
-        df_pdfs = load_pdfs_from_folder(st.secrets["DRIVE_PDF_FOLDER_ID"])
+        pdf_df = load_pdfs_from_folder(folder_id)
     except Exception as exc:
         st.error(f"Could not load PDFs from Google Drive: {exc}")
         return
-
-    if df_pdfs.empty:
-        st.info("No PDF files found in the configured Google Drive folder.")
+    if pdf_df.empty:
+        st.info("No PDF files were found in the configured Drive folder.")
         return
 
     search = st.text_input("Search reports by player, club, or keyword")
-    matches = 0
+    query = search.casefold().strip()
+    matches = pdf_df[
+        pdf_df.apply(
+            lambda row: not query or query in f"{row['File Name']} {row['Text']}".casefold(),
+            axis=1,
+        )
+    ]
+    st.caption(f"Showing {len(matches):,} of {len(pdf_df):,} PDF files.")
+    if matches.empty:
+        st.info("No PDF reports matched your search.")
+        return
 
-    for _, row in df_pdfs.iterrows():
-        haystack = f"{row['File Name']} {row['Text']}".lower()
-        if not search or search.lower() in haystack:
-            matches += 1
-            with st.expander(f"PDF: {row['File Name']}"):
-                if row["Link"]:
-                    st.markdown(f"[Open original PDF in Google Drive]({row['Link']})")
-                preview = row["Text"].strip()
-                st.write(preview[:1800] + ("..." if len(preview) > 1800 else ""))
+    for _, row in matches.iterrows():
+        with st.expander(str(row["File Name"])):
+            if row["Link"]:
+                st.markdown(f"[Open original PDF in Google Drive]({row['Link']})")
+            if row["Error"]:
+                st.error(f"Could not extract this PDF: {row['Error']}")
+            preview = str(row["Text"]).strip()
+            if preview:
+                st.write(preview[:1800] + ("…" if len(preview) > 1800 else ""))
+            elif not row["Error"]:
+                st.info("No selectable text was found in this PDF. It may be image-only or scanned.")
 
-    if matches == 0:
-        st.info("No PDF reports matched your search term.")
-)
 
 pages = {
     "Scouting & Analytics": [
         st.Page(opposition_analysis_page, title="Opposition Analysis", icon="🛡️", default=True),
         st.Page(player_profiles_page, title="Player Profiles", icon="📋"),
         st.Page(recruitment_dashboard_page, title="Recruitment Dashboard", icon="🎯"),
-        st.Page(scout_reports_page, title="Scout Reports (PDFs)", icon="📄"),
+        st.Page(scout_reports_page, title="Scout Reports (Drive)", icon="📄"),
     ]
 }
+
+st.navigation(pages, position="sidebar").run()

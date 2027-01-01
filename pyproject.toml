@@ -1,14 +1,18 @@
 [project]
-name = "blank-app-template"
+name = "football-analytics-portfolio"
 version = "0.1.0"
-description = "A simple Streamlit app template."
+description = "A Streamlit football scouting and analytics portfolio."
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "gspread",
+    "google-api-python-client",
+    "google-auth",
     "matplotlib",
     "numpy",
     "pandas",
     "plotly",
+    "pypdf",
     "streamlit>=1.61.1",
 ]
 

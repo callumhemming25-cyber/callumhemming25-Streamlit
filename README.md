@@ -1,25 +1,40 @@
-# 🎈 Blank app template
+# Football Analytics Portfolio
 
-A simple Streamlit app template for you to modify!
+A multi-page Streamlit app for opposition analysis, player profiles, recruitment shortlists, and live scout reports from Google Sheets and Google Drive. The first three analytics pages currently use demonstration data; the **Scout Reports (Drive)** page reads the configured live sheet and PDF folder.
 
-[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://blank-app-template.streamlit.app/)
+## Run locally
 
-### How to run it on your own machine
+Install [uv](https://docs.astral.sh/uv/) if needed, then run:
 
-Prerequisite: install `uv` if you don't already have it.
-
+```sh
+uv sync
+uv run streamlit run streamlit_app.py
 ```
-$ curl -LsSf https://astral.sh/uv/install.sh | sh
+
+## Connect Google Sheets and Drive
+
+1. Create a Google Cloud service account and enable the **Google Drive API**. The app uses read-only Drive and Sheets scopes.
+2. Share the Google Sheet and the Drive folder containing the PDF reports with the service account's `client_email` as a Viewer. If the folder is in a shared drive, the service account must also have access there.
+3. In Streamlit, open **Settings → Secrets**. For local development, the same TOML can be saved as `.streamlit/secrets.toml` (do not commit that file). Configure:
+
+```toml
+GOOGLE_SHEET_URL = "https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit"
+DRIVE_PDF_FOLDER_ID = "YOUR_DRIVE_FOLDER_ID"
+GOOGLE_SHEET_WORKSHEET_INDEX = 0
+
+[gcp_service_account]
+type = "service_account"
+project_id = "your-project-id"
+private_key_id = "..."
+private_key = "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+client_email = "your-service-account@your-project.iam.gserviceaccount.com"
+client_id = "..."
+auth_uri = "https://accounts.google.com/o/oauth2/auth"
+token_uri = "https://oauth2.googleapis.com/token"
+auth_provider_x509_cert_url = "https://www.googleapis.com/oauth2/v1/certs"
+client_x509_cert_url = "..."
 ```
 
-1. Sync the dependencies
+Use the complete service-account JSON values from Google Cloud; never put the private key in source control. The sheet URL and folder ID are separate settings—the folder ID is the portion after `/folders/` in its Drive URL. `GOOGLE_SHEET_WORKSHEET_INDEX` is zero-based, so `0` loads the first worksheet. The Google Sheet and PDF list/text are cached for ten minutes. PDFs are listed across all Drive API result pages; extraction errors are displayed per file so other reports still load.
 
-   ```
-   $ uv sync
-   ```
-
-2. Run the app
-
-   ```
-   $ uv run streamlit run streamlit_app.py
-   ```
+The app's Google Sheet preview is separate from the sample data used by the demo profile/recruitment charts. The live sheet can use any column layout for preview; the demo charts continue to use their built-in example schema.
