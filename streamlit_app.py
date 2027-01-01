@@ -306,3 +306,47 @@ for _, row in df_pdfs.iterrows():
             if row["Link"]:
                 st.markdown(f"[Open original PDF in Google Drive]({row['Link']})")
             st.write(row["Text"][:1500] + ("..." if len(row["Text"]) > 1500 else ""))
+
+
+from utils.google_drive_loaders import (
+    google_secrets_configured,
+    load_google_sheet,
+    load_pdfs_from_folder,
+
+def scout_reports_page() -> None:
+    st.title("Scout Reports (Google Drive PDFs)")
+    st.caption("Live searchable feed of PDF scouting reports stored in Google Drive.")
+
+    if not google_secrets_configured():
+        st.warning(
+            "Add `gcp_service_account` and `DRIVE_PDF_FOLDER_ID` in "
+            "Streamlit Cloud Settings -> Secrets to load your PDFs."
+        )
+        return
+
+    try:
+        df_pdfs = load_pdfs_from_folder(st.secrets["DRIVE_PDF_FOLDER_ID"])
+    except Exception as exc:
+        st.error(f"Could not load PDFs from Google Drive: {exc}")
+        return
+
+    if df_pdfs.empty:
+        st.info("No PDF files found in the configured Google Drive folder.")
+        return
+
+    search = st.text_input("Search reports by player, club, or keyword")
+    matches = 0
+
+    for _, row in df_pdfs.iterrows():
+        haystack = f"{row['File Name']} {row['Text']}".lower()
+        if not search or search.lower() in haystack:
+            matches += 1
+            with st.expander(f"PDF: {row['File Name']}"):
+                if row["Link"]:
+                    st.markdown(f"[Open original PDF in Google Drive]({row['Link']})")
+                preview = row["Text"].strip()
+                st.write(preview[:1800] + ("..." if len(preview) > 1800 else ""))
+
+    if matches == 0:
+        st.info("No PDF reports matched your search term.")
+)
