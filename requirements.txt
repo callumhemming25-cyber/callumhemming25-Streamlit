@@ -8,3 +8,7 @@ plotly
 requests
 statsbombpy
 mplsoccer
+gspread
+google-api-python-client
+google-auth
+pypdf
