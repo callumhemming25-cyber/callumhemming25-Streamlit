@@ -192,3 +192,99 @@ def player_profiles_page() -> None:
             orientation="h",
             marker_color=colors,
             text=[f"{p}th  ({r})" for p, r in zip(percentiles, raw_values)],
+            textposition="outside",
+        )
+    )
+    fig.add_vline(x=50, line_dash="dash", line_color="gray", annotation_text="Median (50th)")
+    fig.update_layout(
+        title=f"{selected_player} — Percentile Rank vs. {player_row['Position']}s",
+        xaxis=dict(title="Percentile Rank (0–100)", range=[0, 118]),
+        yaxis=dict(autorange="reversed"),
+        template="plotly_white",
+        height=460,
+    )
+    st.plotly_chart(fig, use_container_width=True)
+
+
+# ---------------------------------------------------------------------------
+# PAGE 3: RECRUITMENT DASHBOARD
+# ---------------------------------------------------------------------------
+def recruitment_dashboard_page() -> None:
+    st.title("🎯 Recruitment Dashboard")
+    st.caption("Filter the shortlist by age, minutes, position, and compare role metrics.")
+
+    df = load_scouting_data()
+    metric_options = [
+        "xG / 90",
+        "xA / 90",
+        "Key Passes / 90",
+        "Progressive Carries / 90",
+        "Pressures / 90",
+        "Aerial Duels Won / 90",
+        "Pass Completion %",
+    ]
+
+    st.sidebar.header("Shortlist Filters")
+    age_range = st.sidebar.slider(
+        "Age Range",
+        int(df["Age"].min()),
+        int(df["Age"].max()),
+        (int(df["Age"].min()), int(df["Age"].max())),
+    )
+    min_minutes = st.sidebar.slider("Minimum Minutes", 0, int(df["Minutes"].max()), 900, step=50)
+    all_positions = sorted(df["Position"].unique().tolist())
+    selected_positions = st.sidebar.multiselect("Position / Role", all_positions, default=all_positions)
+
+    st.sidebar.divider()
+    x_metric = st.sidebar.selectbox("X-Axis Metric", metric_options, index=0)
+    y_metric = st.sidebar.selectbox("Y-Axis Metric", metric_options, index=4)
+
+    filtered = df[
+        df["Age"].between(age_range[0], age_range[1])
+        & (df["Minutes"] >= min_minutes)
+        & (df["Position"].isin(selected_positions))
+    ].copy()
+
+    # KPI Row
+    k1, k2, k3 = st.columns(3)
+    k1.metric("Shortlisted Players", len(filtered))
+    k2.metric("Average Age", f"{filtered['Age'].mean():.1f}" if not filtered.empty else "—")
+    k3.metric("Average Minutes", f"{filtered['Minutes'].mean():,.0f}" if not filtered.empty else "—")
+
+    st.divider()
+
+    if filtered.empty:
+        st.warning("No players match those filters. Broaden the sidebar sliders to view candidates.")
+        return
+
+    fig = px.scatter(
+        filtered,
+        x=x_metric,
+        y=y_metric,
+        color="Position",
+        size="Minutes",
+        hover_name="Player",
+        hover_data=["Club", "Age", "Minutes", "Verdict"],
+        template="plotly_white",
+        height=460,
+    )
+    fig.update_traces(marker=dict(line=dict(width=1, color="white")))
+    st.plotly_chart(fig, use_container_width=True)
+
+    st.subheader("Filtered Shortlist")
+    st.dataframe(filtered.sort_values(x_metric, ascending=False), use_container_width=True, hide_index=True)
+
+
+# ---------------------------------------------------------------------------
+# NAVIGATION ROUTER
+# ---------------------------------------------------------------------------
+pages = {
+    "Scouting & Analytics": [
+        st.Page(opposition_analysis_page, title="Opposition Analysis", icon="🛡️", default=True),
+        st.Page(player_profiles_page, title="Player Profiles", icon="📋"),
+        st.Page(recruitment_dashboard_page, title="Recruitment Dashboard", icon="🎯"),
+    ]
+}
+
+nav = st.navigation(pages, position="sidebar")
+nav.run()
