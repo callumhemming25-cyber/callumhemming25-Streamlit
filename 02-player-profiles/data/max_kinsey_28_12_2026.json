@@ -9,7 +9,17 @@
     "opponent": "Weston Super Mare",
     "competition": "National League South",
     "scout": "Callum Hemming",
-    "summary_tag": "SIGN (8/10 | Avg 7.6/10)"
+    "summary_tag": "SIGN (8/10 | Avg 7.6/10)",
+    "verdict": "SIGN / SHORTLIST",
+    "overall_grade": 8
+  },
+  "profile": {
+    "position": "CENTRE BACK",
+    "dob": "2005-02-02 (Age 21)",
+    "nationality": "English",
+    "height": "184cm",
+    "weight": "76kg",
+    "conditions": "Good weather & pitch"
   },
   "scores": {
     "radar": {
@@ -26,6 +36,147 @@
       "Athletic Ability": 6.8,
       "Character": 7.6
     }
+  },
+  "ratings": {
+    "attributes": {
+      "Pace": {"score": 6, "groups": ["op", "pm"]},
+      "Ball Control": {"score": 9, "groups": ["ip"]},
+      "Passing Short": {"score": 9, "groups": ["ip"]},
+      "Shooting": {"score": 5, "groups": ["ip"]},
+      "Heading": {"score": 9, "groups": ["op", "pm"]},
+      "Tackling": {"score": 9, "groups": ["op"]},
+      "Vision": {"score": 9, "groups": ["ip", "pm"]},
+      "Awareness": {"score": 8, "groups": ["ip", "op", "pm"]},
+      "Work Rate": {"score": 8, "groups": ["op", "pm"]},
+      "Leadership": {"score": 6, "groups": ["pm"]}
+    },
+    "kpis": {
+      "Pace": 6,
+      "Ball Control": 9,
+      "Shooting": 5,
+      "Passing": 9,
+      "Vision": 9,
+      "Work Rate": 8
+    },
+    "assessment": {
+      "Athletic ability": {
+        "score": 7,
+        "note": "Work Rate 8, Pace 6. Tireless, but can be exposed in space."
+      },
+      "Technical ability": {
+        "score": 8,
+        "note": "Elite ball control, passing and heading. Dominant first contact."
+      },
+      "Tactical ability": {
+        "score": 8,
+        "note": "Reads the game early, steps into midfield and intercepts crosses."
+      },
+      "Character": {
+        "score": 6,
+        "note": "Leadership 6. Sets the tempo but has room to grow as a voice."
+      }
+    },
+    "assessment_note": "Athletic and Character scores are draft scores derived from the ratings. Replace with your own scores if they differ.",
+    "average_rating": 7.6,
+    "strengths": [
+      "Ball Control (9/10)",
+      "Passing Short (9/10)",
+      "Heading (9/10)"
+    ],
+    "development_areas": [
+      "Shooting (5/10)",
+      "Pace (6/10)",
+      "Leadership (6/10)"
+    ],
+    "summary": "Ball-playing centre back who dictates tempo for a ball-dominant Truro City side. Recommended to sign or shortlist, with pace in wide 1v1s and set-piece marking as the main areas to work on."
+  },
+  "match_moments": {
+    "match_flow": "Truro City ball-dominant with high territorial control. Tempo dictated by Kinsey.",
+    "tactical_role": "Central CB in a 3-5-2 in possession, 5-3-2 out of possession, playing a high line.",
+    "events": {
+      "1": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "3": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "5": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "7": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "12": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "13": {"type": "development", "note": "Isolated 1v1 out wide and beaten.", "tag": "1v1 Defending / Pace"},
+      "15": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "17": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "18": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "29": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "34": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "36": {"type": "strength", "note": "Direct long ball creating a chance.", "tag": "Long Passing"},
+      "44": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "47": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "49": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "54": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "56": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "58": {"type": "development", "note": "Set-piece goal conceded by his man.", "tag": "Set-piece marking"},
+      "63": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""},
+      "65": {"type": "development", "note": "Isolated 1v1 out wide and beaten.", "tag": "1v1 Defending / Pace"},
+      "74": {"type": "development", "note": "Man won first contact.", "tag": "Aerial duels"},
+      "82": {"type": "strength", "note": "\"Bait the press\".", "tag": "Vision / Ball Control"},
+      "86": {"type": "strength", "note": "Turn under pressure and low cross.", "tag": "Ball Control"},
+      "91": {"type": "strength", "note": "Clip note not included in the source brief.", "tag": ""}
+    }
+  },
+  "observations": {
+    "strengths": [
+      {
+        "title": "Technical ability",
+        "tag": "8/10",
+        "body": "**Ball-playing and progression:** Ball Control 9, Short Passing 9, Long Passing 8. Press-breaking passes and chest control.\n\n**Aerial dominance and duel quality:** Heading 9, Tackling/Defending 9. Dominant first contact."
+      },
+      {
+        "title": "Tactical ability",
+        "tag": "8/10",
+        "body": "**Vision and game reading:** Awareness 8, Vision 9. Natural \"stepper\" into the middle third, early defensive cover, intercepts crosses."
+      },
+      {
+        "title": "Athletic ability",
+        "tag": "7/10",
+        "body": "Work Rate 8 supports a high line. Derived from the ratings; add your own notes."
+      }
+    ],
+    "areas_to_improve": [
+      {
+        "title": "Isolated wide 1v1s",
+        "tag": "13', 65'",
+        "body": "Beaten twice when isolated out wide. Links to Pace (6/10)."
+      },
+      {
+        "title": "Set-piece and first contact",
+        "tag": "58', 74'",
+        "body": "His man scored from a set piece, and won first contact at 74'."
+      },
+      {
+        "title": "Rating gaps",
+        "tag": "Shooting 5, Leadership 6",
+        "body": "The two lowest non-physical scores in the report."
+      }
+    ],
+    "recommendations": [
+      {
+        "title": "Protect the wide channels",
+        "tag": "Pace 6",
+        "body": "Coach the back three to shuffle early so Kinsey is not isolated 1v1 out wide. Work on recovery angles and body shape."
+      },
+      {
+        "title": "Set-piece marking",
+        "tag": "58'",
+        "body": "Review the conceded set piece and clarify marking duties. Track first-contact wins against man-marking."
+      },
+      {
+        "title": "Leadership and voice",
+        "tag": "Leadership 6",
+        "body": "Given his tempo-setting role, develop organising the line and communicating in the high line."
+      },
+      {
+        "title": "Shooting and final-third output",
+        "tag": "Shooting 5",
+        "body": "Low priority for a centre back. Add set-piece attacking runs to use his aerial strength."
+      }
+    ]
   },
   "sections": [
     {
