@@ -42,9 +42,10 @@ def _get_credentials():
 @st.cache_data(ttl=600)
 def load_google_sheet(sheet_url: str, worksheet_index: int = 0) -> pd.DataFrame:
     """Read a Google worksheet into a DataFrame; refresh the cached data every 10 minutes."""
-    if not sheet_url.strip():
+    if not isinstance(sheet_url, str) or not sheet_url.strip():
         raise ValueError("A Google Sheet URL is required.")
-    if worksheet_index < 0:
+    sheet_url = sheet_url.strip()
+    if isinstance(worksheet_index, bool) or not isinstance(worksheet_index, int) or worksheet_index < 0:
         raise ValueError("worksheet_index must be zero or greater.")
 
     client = gspread.authorize(_get_credentials())
@@ -58,6 +59,8 @@ def load_google_sheet(sheet_url: str, worksheet_index: int = 0) -> pd.DataFrame:
 @st.cache_data(ttl=600)
 def load_pdfs_from_folder(folder_id: str) -> pd.DataFrame:
     """List and extract every PDF in a Drive folder, following all result pages."""
+    if not isinstance(folder_id, str):
+        raise ValueError("A Google Drive folder ID is required.")
     folder_id = folder_id.strip()
     if not folder_id:
         raise ValueError("A Google Drive folder ID is required.")

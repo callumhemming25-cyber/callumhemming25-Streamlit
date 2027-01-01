@@ -4,6 +4,7 @@ Run locally with: streamlit run streamlit_app.py
 """
 
 import re
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -112,23 +113,74 @@ def _get_sheet_player_names(scouting_df: pd.DataFrame) -> tuple[list[str], str |
 
 def _names_in_text(text: str, player_names: list[str]) -> list[str]:
     """Return exact, whole-name matches, preferring longer names over nested ones."""
-    normalized_text = re.sub(r"[\s_-]+", " ", text).casefold()
+    normalized_text = re.sub(r"[^a-z0-9]+", " ", unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii").casefold()).strip()
+    compact_text = normalized_text.replace(" ", "")
     found = []
     for name in player_names:
-        normalized_name = re.sub(r"[\s_-]+", " ", name).casefold()
-        if re.search(rf"(?<!\w){re.escape(normalized_name)}(?!\w)", normalized_text):
+        aliases = set()
+        normalized_name = re.sub(
+            r"[^a-z0-9]+",
+            " ",
+            unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii").casefold(),
+        ).strip()
+        if normalized_name:
+            aliases.add(normalized_name)
+            aliases.add(normalized_name.replace(" ", ""))
+
+            if "," in name:
+                surname, given = (part.strip() for part in name.split(",", 1))
+                reversed_name = re.sub(
+                    r"[^a-z0-9]+",
+                    " ",
+                    unicodedata.normalize("NFKD", f"{given} {surname}")
+                    .encode("ascii", "ignore")
+                    .decode("ascii")
+                    .casefold(),
+                ).strip()
+                if reversed_name:
+                    aliases.add(reversed_name)
+                    aliases.add(reversed_name.replace(" ", ""))
+
+        matched = False
+        for alias in aliases:
+            if " " in alias:
+                pattern = r"[\W_]*".join(re.escape(part) for part in alias.split())
+                if re.search(rf"(?<![a-z0-9]){pattern}(?![a-z0-9])", normalized_text):
+                    matched = True
+                    break
+            else:
+                if re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", normalized_text):
+                    matched = True
+                    break
+                if len(alias) >= 3 and re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", compact_text):
+                    matched = True
+                    break
+        if matched:
             found.append(name)
     if not found:
         return []
 
     specific_matches = []
     for name in found:
-        normalized_name = re.sub(r"[\s_-]+", " ", name).casefold()
+        normalized_name = re.sub(
+            r"[^a-z0-9]",
+            "",
+            unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii").casefold(),
+        )
         contained_in_longer_name = any(
             name != other
-            and re.search(
-                rf"(?<!\w){re.escape(normalized_name)}(?!\w)",
-                re.sub(r"[\s_-]+", " ", other).casefold(),
+            and (
+                normalized_name
+                and len(normalized_name) < len(re.sub(
+                    r"[^a-z0-9]",
+                    "",
+                    unicodedata.normalize("NFKD", other).encode("ascii", "ignore").decode("ascii").casefold(),
+                ))
+                and normalized_name in re.sub(
+                    r"[^a-z0-9]",
+                    "",
+                    unicodedata.normalize("NFKD", other).encode("ascii", "ignore").decode("ascii").casefold(),
+                )
             )
             for other in found
         )
@@ -162,8 +214,15 @@ def identify_pdf_players(
             sources.append("Multiple name matches")
         else:
             stem = Path(filename).stem
+            stem = re.sub(r"[_-]+", " ", stem)
             stem = re.sub(
                 r"^(?:(?:scout(?:ing)?|player)\s+report(?:\s+(?:for|on))?\s*)",
+                "",
+                stem,
+                flags=re.IGNORECASE,
+            )
+            stem = re.sub(
+                r"(?:(?:\s*[-_]\s*)?(?:scout(?:ing)?|player)\s+report(?:\s+(?:for|on))?)$",
                 "",
                 stem,
                 flags=re.IGNORECASE,
@@ -321,7 +380,19 @@ def scout_reports_page() -> None:
         st.subheader("Scouting Google Sheet")
         worksheet_index = st.secrets.get("GOOGLE_SHEET_WORKSHEET_INDEX", 0)
         try:
-            scouting_df = load_google_sheet(sheet_url, int(worksheet_index))
+            if isinstance(worksheet_index, bool):
+                raise ValueError("value must be a whole number")
+            if isinstance(worksheet_index, int):
+                parsed_worksheet_index = worksheet_index
+            elif isinstance(worksheet_index, float):
+                if not worksheet_index.is_integer():
+                    raise ValueError("value must be a whole number")
+                parsed_worksheet_index = int(worksheet_index)
+            elif isinstance(worksheet_index, str) and re.fullmatch(r"[+-]?\d+", worksheet_index.strip()):
+                parsed_worksheet_index = int(worksheet_index)
+            else:
+                raise ValueError("value must be a whole number")
+            scouting_df = load_google_sheet(sheet_url, parsed_worksheet_index)
         except (TypeError, ValueError) as exc:
             st.error(f"GOOGLE_SHEET_WORKSHEET_INDEX must be a whole number: {exc}")
         except Exception as exc:
