@@ -288,3 +288,21 @@ pages = {
 
 nav = st.navigation(pages, position="sidebar")
 nav.run()
+
+
+from utils.google_drive_loaders import load_google_sheet, load_pdfs_from_folder
+
+# 1. Load your scouting spreadsheet
+df_scouting = load_google_sheet(st.secrets["https://docs.google.com/spreadsheets/d/1--1ek6XEFQk5ky6nvhqcLvL2Iq5Ni4PToas2Eu1O0T0/edit?gid=0#gid=0"])
+st.dataframe(df_scouting, use_container_width=True, hide_index=True)
+
+# 2. Load and search your scouting report PDFs
+df_pdfs = load_pdfs_from_folder(st.secrets["https://docs.google.com/spreadsheets/d/1--1ek6XEFQk5ky6nvhqcLvL2Iq5Ni4PToas2Eu1O0T0/edit?gid=0#gid=0"])
+search_term = st.text_input("Filter PDF scout reports by keyword (e.g., player name)")
+
+for _, row in df_pdfs.iterrows():
+    if search_term.lower() in row["File Name"].lower() or search_term.lower() in row["Text"].lower():
+        with st.expander(f"📄 {row['File Name']}"):
+            if row["Link"]:
+                st.markdown(f"[Open original PDF in Google Drive]({row['Link']})")
+            st.write(row["Text"][:1500] + ("..." if len(row["Text"]) > 1500 else ""))
