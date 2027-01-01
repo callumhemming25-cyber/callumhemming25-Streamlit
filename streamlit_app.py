@@ -3,6 +3,9 @@
 Run locally with: streamlit run streamlit_app.py
 """
 
+import re
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import plotly.express as px
@@ -82,6 +85,81 @@ PLAYER_METRICS = [
     "Aerial Duels Won / 90",
     "Pass Completion %",
 ]
+
+
+def _get_sheet_player_names(scouting_df: pd.DataFrame) -> tuple[list[str], str | None]:
+    """Find distinct player names in a commonly named player column."""
+    name_columns = {
+        re.sub(r"[^a-z0-9]", "", str(column).casefold()): column
+        for column in scouting_df.columns
+    }
+    column = next(
+        (name_columns[key] for key in ("playername", "fullname", "player", "name") if key in name_columns),
+        None,
+    )
+    if column is None:
+        return [], None
+
+    names = []
+    seen = set()
+    for value in scouting_df[column].dropna():
+        name = str(value).strip()
+        if name and name.casefold() not in seen:
+            names.append(name)
+            seen.add(name.casefold())
+    return names, str(column)
+
+
+def _names_in_text(text: str, player_names: list[str]) -> list[str]:
+    """Return exact, whole-name matches, preferring longer names over nested ones."""
+    found = [
+        name for name in player_names
+        if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, flags=re.IGNORECASE)
+    ]
+    if not found:
+        return []
+    longest = max(len(name) for name in found)
+    return [name for name in found if len(name) == longest]
+
+
+def identify_pdf_players(
+    pdf_df: pd.DataFrame,
+    scouting_df: pd.DataFrame,
+) -> tuple[pd.DataFrame, str | None]:
+    """Match PDF names to the sheet's player list; fall back to the PDF filename."""
+    player_names, name_column = _get_sheet_player_names(scouting_df)
+    identified = pdf_df.copy()
+    players = []
+    sources = []
+
+    for _, report in identified.iterrows():
+        filename = str(report.get("File Name", ""))
+        text = f"{filename}\n{report.get('Text', '')}"
+        matches = _names_in_text(filename, player_names)
+        if not matches:
+            matches = _names_in_text(text, player_names)
+
+        if len(matches) == 1:
+            players.append(matches[0])
+            sources.append("Google Sheet name match")
+        elif len(matches) > 1:
+            players.append("Review: " + ", ".join(matches))
+            sources.append("Multiple name matches")
+        else:
+            stem = Path(filename).stem
+            stem = re.sub(
+                r"^(?:(?:scout(?:ing)?|player)\s+report(?:\s+(?:for|on))?\s*)",
+                "",
+                stem,
+                flags=re.IGNORECASE,
+            )
+            player = re.sub(r"[\s_-]+", " ", stem).strip(" .") or "Unknown player"
+            players.append(player)
+            sources.append("PDF filename")
+
+    identified["Player"] = players
+    identified["Identified Via"] = sources
+    return identified, name_column
 
 
 def opposition_analysis_page() -> None:
@@ -223,6 +301,7 @@ def scout_reports_page() -> None:
         st.warning("Add `GOOGLE_SHEET_URL` and/or `DRIVE_PDF_FOLDER_ID` to Streamlit secrets.")
         return
 
+    scouting_df = pd.DataFrame()
     if sheet_url:
         st.subheader("Scouting Google Sheet")
         worksheet_index = st.secrets.get("GOOGLE_SHEET_WORKSHEET_INDEX", 0)
@@ -239,7 +318,7 @@ def scout_reports_page() -> None:
                 st.caption(f"Loaded {len(scouting_df):,} rows and {len(scouting_df.columns):,} columns.")
                 st.dataframe(scouting_df, use_container_width=True, hide_index=True)
     else:
-        st.info("No `GOOGLE_SHEET_URL` is configured; showing Drive PDFs only.")
+        st.info("No `GOOGLE_SHEET_URL` is configured; player matching will use PDF filenames.")
 
     st.divider()
     st.subheader("PDF Scout Reports")
@@ -256,30 +335,58 @@ def scout_reports_page() -> None:
         st.info("No PDF files were found in the configured Drive folder.")
         return
 
-    search = st.text_input("Search reports by player, club, or keyword")
+    pdf_df, player_name_column = identify_pdf_players(pdf_df, scouting_df)
+    if player_name_column is None:
+        st.info("No recognized player-name column was found in the Sheet. Reports are grouped by their PDF filenames; use a `Player`, `Player Name`, `Full Name`, or `Name` column for name matching.")
+
+    search = st.text_input("Search by player, club, keyword, or report filename")
     query = search.casefold().strip()
     matches = pdf_df[
         pdf_df.apply(
-            lambda row: not query or query in f"{row['File Name']} {row['Text']}".casefold(),
+            lambda row: not query or query in f"{row['Player']} {row['File Name']} {row['Text']}".casefold(),
             axis=1,
         )
-    ]
+    ].copy()
     st.caption(f"Showing {len(matches):,} of {len(pdf_df):,} PDF files.")
     if matches.empty:
         st.info("No PDF reports matched your search.")
         return
 
-    for _, row in matches.iterrows():
-        with st.expander(str(row["File Name"])):
-            if row["Link"]:
-                st.markdown(f"[Open original PDF in Google Drive]({row['Link']})")
-            if row["Error"]:
-                st.error(f"Could not extract this PDF: {row['Error']}")
-            preview = str(row["Text"]).strip()
-            if preview:
-                st.write(preview[:1800] + ("…" if len(preview) > 1800 else ""))
-            elif not row["Error"]:
-                st.info("No selectable text was found in this PDF. It may be image-only or scanned.")
+    player_summary = (
+        matches.groupby("Player", as_index=False, sort=True)
+        .agg(
+            **{
+                "PDF Reports": ("File Name", "size"),
+                "Identified Via": ("Identified Via", lambda values: ", ".join(sorted(set(values)))),
+            }
+        )
+        .sort_values(["PDF Reports", "Player"], ascending=[False, True])
+    )
+    duplicate_count = int((player_summary["PDF Reports"] > 1).sum())
+    if duplicate_count:
+        st.warning(f"{duplicate_count} player(s) have multiple PDF reports. Their reports are grouped below.")
+    else:
+        st.success("No duplicate player reports found in the current results.")
+    st.dataframe(player_summary, use_container_width=True, hide_index=True)
+
+    for player, player_reports in matches.groupby("Player", sort=True):
+        report_count = len(player_reports)
+        label = f"{player} — {report_count} PDF report{'s' if report_count != 1 else ''}"
+        if report_count > 1:
+            label = f"🔁 {label}"
+        with st.expander(label, expanded=report_count > 1):
+            for _, report in player_reports.iterrows():
+                st.markdown(f"**{report['File Name']}** · identified via {report['Identified Via']}")
+                if report["Link"]:
+                    st.markdown(f"[Open original PDF in Google Drive]({report['Link']})")
+                if report["Error"]:
+                    st.error(f"Could not extract this PDF: {report['Error']}")
+                preview = str(report["Text"]).strip()
+                if preview:
+                    st.write(preview[:1800] + ("…" if len(preview) > 1800 else ""))
+                elif not report["Error"]:
+                    st.info("No selectable text was found in this PDF. It may be image-only or scanned.")
+                st.divider()
 
 
 pages = {
