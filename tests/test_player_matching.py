@@ -1,9 +1,13 @@
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import pandas as pd
 
 from streamlit_app import (
+    _load_opposition_reports,
+    _opposition_name,
+    _opposition_screen,
     _names_in_text,
     _player_summary_metrics,
     identify_pdf_players,
@@ -65,6 +69,60 @@ class PlayerMatchingTests(unittest.TestCase):
         self.assertEqual(report["ratings"]["attributes"]["Pace"]["score"], 6)
         self.assertEqual(report["match_moments"]["events"]["36"]["tag"], "Long Passing")
         self.assertEqual(len(report["observations"]["recommendations"]), 4)
+
+    def test_opposition_portal_adapts_existing_sections_report(self):
+        repository_root = Path(__file__).resolve().parents[1]
+        reports, errors = _load_opposition_reports(
+            repository_root / "01-opposition-analysis" / "data"
+        )
+
+        self.assertEqual(errors, [])
+        self.assertEqual(len(reports), 1)
+        report = reports[0]
+        self.assertEqual(_opposition_name(report), "Truro City")
+        screen1 = _opposition_screen(report, "screen1")
+        self.assertEqual(len(screen1["key_threats"]), 4)
+        self.assertEqual(screen1["key_threats"][0]["priority"], 1)
+        self.assertIn("Nullify Right-Side Overloads", screen1["recommendations"])
+        self.assertIn(
+            "Single pivot (#4 Will Dean)",
+            _opposition_screen(report, "screen2")["vulnerabilities"],
+        )
+        self.assertEqual(_opposition_screen(report, "screen3")["lineup"], [])
+
+    def test_opposition_portal_reads_screen_format_without_conversion(self):
+        report = {
+            "meta": {"opposition": "Example Town"},
+            "screen1": {"key_threats": [{"threat": "Right side overloads"}]},
+            "screen2": {"evidenced_moments": [{"minute": "26'", "kind": "t"}]},
+            "screen3": {"lineup": [{"name": "Player One", "status": "Started"}]},
+        }
+
+        self.assertEqual(_opposition_name(report), "Example Town")
+        self.assertEqual(
+            _opposition_screen(report, "screen1"),
+            {"key_threats": [{"threat": "Right side overloads"}]},
+        )
+        self.assertEqual(
+            _opposition_screen(report, "screen2")["evidenced_moments"][0]["minute"],
+            "26'",
+        )
+        self.assertEqual(
+            _opposition_screen(report, "screen3")["lineup"][0]["name"],
+            "Player One",
+        )
+
+    def test_opposition_portal_reports_malformed_json_files(self):
+        with TemporaryDirectory() as directory:
+            Path(directory, "broken.json").write_text("{", encoding="utf-8")
+            Path(directory, "not-an-object.json").write_text("[]", encoding="utf-8")
+
+            reports, errors = _load_opposition_reports(Path(directory))
+
+        self.assertEqual(reports, [])
+        self.assertEqual(len(errors), 2)
+        self.assertTrue(any("broken.json" in error for error in errors))
+        self.assertTrue(any("not-an-object.json" in error for error in errors))
 
 
 if __name__ == "__main__":

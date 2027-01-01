@@ -7,6 +7,8 @@ import html
 import json
 import re
 import unicodedata
+from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -42,6 +44,151 @@ def load_json_reports(folder_path: Path, expected_type: str) -> list[dict]:
         if report.get("report_type") == expected_type:
             reports.append(report)
     return reports
+
+
+def _opposition_name(report: dict) -> str:
+    meta = report.get("meta", {})
+    return str(meta.get("opposition") or meta.get("title") or meta.get("club") or "Unknown")
+
+
+def _opposition_report_type(report: dict) -> str:
+    meta = report.get("meta", {})
+    return str(meta.get("report_type") or meta.get("summary_tag") or report.get("report_type") or "Unspecified")
+
+
+def _report_date_key(report: dict) -> tuple[datetime, str]:
+    date_text = str(report.get("meta", {}).get("date", ""))
+    for date_format in ("%Y-%m-%d", "%d %b %Y", "%d %B %Y"):
+        try:
+            return datetime.strptime(date_text, date_format), str(report.get("_file", ""))
+        except ValueError:
+            continue
+    return datetime.min, f"{date_text} {report.get('_file', '')}"
+
+
+def _opposition_screen(report: dict, screen: str) -> dict:
+    """Return a screen's data, adapting the original sections-based reports."""
+    data = report.get(screen)
+    if isinstance(data, dict):
+        return data
+
+    meta = report.get("meta", {})
+    sections = report.get("sections", [])
+    if screen == "screen1":
+        result = {"key_threats": [], "key_strengths": "", "key_weaknesses": "", "recommendations": ""}
+        for section in sections:
+            title = section.get("title", "").casefold()
+            items = section.get("items", [])
+            if "threat" in title:
+                for item in items:
+                    match = re.match(r"Priority\s+(\d+)\s*[—-]\s*([^:]+):\s*(.*)", item)
+                    result["key_threats"].append(
+                        {
+                            "priority": int(match.group(1)) if match else 99,
+                            "threat": match.group(2).strip() if match else item,
+                            "detail": match.group(3).strip() if match else item,
+                        }
+                    )
+            elif "weakness" in title:
+                result["key_weaknesses"] = "\n".join(items)
+            elif "play against" in title or "recommend" in title:
+                result["recommendations"] = "\n".join(items)
+            elif "strength" in title:
+                result["key_strengths"] = "\n".join(items)
+        return result
+    if screen == "screen2":
+        formation = meta.get("position_or_formation") or meta.get("formation", "")
+        fixture = meta.get("age_or_score") or meta.get("fixture", "")
+        vulnerabilities = next(
+            (
+                "\n".join(section.get("items", []))
+                for section in sections
+                if "weakness" in section.get("title", "").casefold()
+            ),
+            "",
+        )
+        return {
+            "defence": "",
+            "midfield": "",
+            "attack": "",
+            "in_possession": f"Formation: {formation}" if formation else "",
+            "out_of_possession": "",
+            "transitions": "",
+            "vulnerabilities": vulnerabilities,
+            "set_plays_attacking": "",
+            "set_plays_defending": "",
+            "evidenced_moments": [],
+            "fixture": fixture,
+        }
+    if screen == "screen3":
+        return {"lineup": [], "substitutions_used": ""}
+    return {}
+
+
+def _load_opposition_reports(folder_path: Path) -> tuple[list[dict], list[str]]:
+    reports = []
+    errors = []
+    if not folder_path.exists():
+        return reports, errors
+
+    for path in sorted(folder_path.glob("*.json")):
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError) as exc:
+            errors.append(f"{path.name}: {exc}")
+            continue
+        if not isinstance(report, dict) or not isinstance(report.get("meta", {}), dict):
+            errors.append(f"{path.name}: expected a JSON object with an object-valued `meta` field")
+            continue
+        meta = report.get("meta", {})
+        if (
+            report.get("report_type") == "opposition"
+            or meta.get("opposition")
+            and any(key in report for key in ("screen1", "screen2", "screen3"))
+        ):
+            report["_file"] = path.name
+            reports.append(report)
+
+    reports.sort(key=_report_date_key)
+    for index, report in enumerate(reports, start=1):
+        report["_id"] = f"R{index}"
+    return reports, errors
+
+
+def _portal_escape(value: object) -> str:
+    return html.escape("" if value is None else str(value))
+
+
+def _portal_sources(report_ids: list[str]) -> str:
+    if not report_ids:
+        return ""
+    chips = "".join(f"<i>{_portal_escape(report_id)}</i>" for report_id in report_ids)
+    return f'<div class="portal-src">Sources {chips}</div>'
+
+
+def _portal_card(content: str, label: str = "", tone: str = "positive") -> str:
+    heading = (
+        f'<div class="portal-label {tone}">{_portal_escape(label)}</div>'
+        if label
+        else ""
+    )
+    return f'<div class="portal-card">{heading}{content}</div>'
+
+
+def _portal_text_by_report(
+    reports: list[dict],
+    field: str,
+    screen: str = "screen1",
+) -> str:
+    blocks = []
+    for report in reports:
+        value = _opposition_screen(report, screen).get(field)
+        if isinstance(value, str) and value.strip():
+            blocks.append(
+                f'<div class="portal-value">{_portal_escape(value).replace(chr(10), "<br>")}'
+                f'{_portal_sources([report["_id"]])}</div>'
+            )
+    return "".join(blocks) or '<div class="portal-value">Nothing recorded in the selected reports.</div>'
 
 
 def render_report_sections(report: dict) -> None:
@@ -527,28 +674,423 @@ def identify_pdf_players(
 
 
 def opposition_analysis_page() -> None:
-    st.title("🛡️ Opposition Analysis")
-    reports = load_json_reports(OPPOSITION_REPORTS, "opposition")
+    reports, errors = _load_opposition_reports(OPPOSITION_REPORTS)
+    st.markdown(
+        """
+        <style>
+        .portal-eyebrow {color:#8ce1d3;letter-spacing:.14em;text-transform:uppercase;font-size:.8rem;font-weight:700}
+        .portal-meta {color:#c9d0d2;font-size:.8rem;letter-spacing:.08em;text-transform:uppercase}
+        .portal-meta b {color:#fff}
+        .portal-name {font-size:2.6rem;font-weight:800;line-height:1.1;margin:.3rem 0 .6rem}
+        .portal-badge {display:inline-block;border:1px solid #2a4a70;background:#0c2340;border-radius:999px;padding:4px 14px;font-size:.75rem;font-weight:700;color:#c9d0d2;margin:0 8px 6px 0}
+        .portal-readonly {display:inline-block;border:1px solid #2a4a70;border-radius:999px;padding:3px 12px;font-size:.7rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#c9d0d2}
+        .portal-card {background:#000522;border:1px solid #2a4a70;border-radius:14px;padding:18px;margin-bottom:12px}
+        .portal-label {color:#c9d0d2;font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;font-weight:700;margin-bottom:4px}
+        .portal-label.positive {color:#8ce1d3}
+        .portal-label.concern {color:#e07fa3}
+        .portal-value {color:#c9d0d2;font-size:.9rem;line-height:1.55;margin-bottom:8px}
+        .portal-title {font-size:1.1rem;font-weight:800;margin:6px 0}
+        .portal-priority {display:inline-block;background:rgba(109,185,171,.16);color:#8ce1d3;border:1px solid #6db9ab;border-radius:8px;padding:2px 10px;font-size:.75rem;font-weight:700}
+        .portal-src {color:#c9d0d2;font-size:.72rem;margin-top:8px}
+        .portal-src i {font-style:normal;background:#0c2340;border:1px solid #2a4a70;border-radius:6px;padding:1px 7px;font-weight:700;margin-left:4px}
+        .portal-event {display:flex;gap:14px;align-items:center;background:#000522;border:1px solid #2a4a70;border-radius:12px;padding:12px 16px;margin-bottom:8px}
+        .portal-number {width:34px;height:34px;border-radius:50%;background:#0c2340;border:1px solid #6db9ab;color:#8ce1d3;font-weight:800;font-size:.75rem;display:flex;align-items:center;justify-content:center;flex:none}
+        section[data-testid="stSidebar"] {border-right:1px solid #2a4a70}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.markdown('<div class="portal-eyebrow">Opposition Report Portal</div>', unsafe_allow_html=True)
+    if errors:
+        st.warning("Some report files could not be read: " + "; ".join(errors))
     if not reports:
-        st.info("No opposition JSON reports found in `01-opposition-analysis/data/`.")
+        st.info("No opposition reports found. Add report JSON files to `01-opposition-analysis/data/` and reload.")
         return
 
-    selected = st.sidebar.selectbox(
-        "Select Opposition Report",
-        reports,
-        format_func=lambda report: (
-            f"{report.get('meta', {}).get('title', 'Untitled')} "
-            f"({report.get('meta', {}).get('date', '')})"
-        ),
+    teams = sorted({_opposition_name(report) for report in reports})
+    with st.sidebar:
+        st.markdown('<div class="portal-eyebrow">Reports</div>', unsafe_allow_html=True)
+        team = st.selectbox("Opposition", teams)
+        team_reports = [report for report in reports if _opposition_name(report) == team]
+        types = sorted({_opposition_report_type(report) for report in team_reports})
+        chosen_types = st.multiselect("Report type", types, default=types)
+        pool = [
+            report
+            for report in team_reports
+            if _opposition_report_type(report) in chosen_types
+        ]
+        report_labels = {
+            report["_id"]: (
+                f'{report["_id"]}  '
+                f'{report.get("meta", {}).get("fixture") or report.get("meta", {}).get("age_or_score", "")}  '
+                f'({report.get("meta", {}).get("date", "")})'
+            )
+            for report in pool
+        }
+        selected_ids = st.multiselect(
+            "Included reports",
+            list(report_labels),
+            default=list(report_labels),
+            format_func=lambda report_id: report_labels[report_id],
+        )
+        st.divider()
+        st.caption(
+            "View only. This portal surfaces notes from reports in the data folder. "
+            "Reports cannot be edited, uploaded, or downloaded here."
+        )
+
+    selected_reports = [
+        report for report in pool if report["_id"] in selected_ids
+    ]
+    if not selected_reports:
+        st.info("No reports match the current filters.")
+        return
+
+    screen = st.radio(
+        "Navigate",
+        [
+            "1. Key Threats, Strengths & Recommendations",
+            "2. Tactical Phases & Evidenced Moments",
+            "3. Expected Line-up & Player Notes",
+        ],
+        horizontal=True,
+        label_visibility="collapsed",
+        key="opposition_portal_screen",
     )
-    meta = selected.get("meta", {})
-    formation = meta.get("position_or_formation") or meta.get("formation", "")
-    fixture = meta.get("age_or_score") or meta.get("fixture", "")
-    st.caption(
-        f"{fixture} | {meta.get('date', '')} | {meta.get('competition', '')} | "
-        f"Formation: {formation}"
+    st.markdown('<span class="portal-readonly">View only</span>', unsafe_allow_html=True)
+    st.divider()
+
+    latest = selected_reports[-1].get("meta", {})
+    formations = Counter(
+        _opposition_screen(report, "screen2").get("formation")
+        or report.get("meta", {}).get("formation")
+        or report.get("meta", {}).get("position_or_formation", "")
+        for report in selected_reports
+        if (
+            _opposition_screen(report, "screen2").get("formation")
+            or report.get("meta", {}).get("formation")
+            or report.get("meta", {}).get("position_or_formation")
+        )
     )
-    render_report_sections(selected)
+    top_formation = formations.most_common(1)[0][0] if formations else "Not recorded"
+    latest_date = latest.get("date", "")
+    latest_competition = latest.get("competition", "")
+    st.markdown(
+        f'<div class="portal-meta">Combined view &nbsp;|&nbsp; Reports: '
+        f'<b>{len(selected_reports)} of {len(team_reports)}</b> &nbsp;|&nbsp; '
+        f'Latest report: <b>{_portal_escape(latest_date)}</b> &nbsp;|&nbsp; '
+        f'Competition: <b>{_portal_escape(latest_competition)}</b></div>'
+        f'<div class="portal-name">{_portal_escape(team.upper())}</div>'
+        f'<span class="portal-badge">{len(selected_reports)} matches observed</span>'
+        f'<span class="portal-badge">Most used formation: {_portal_escape(top_formation)}</span>',
+        unsafe_allow_html=True,
+    )
+    st.write("")
+
+    if screen.startswith("1"):
+        st.subheader("Key threats")
+        merged = {}
+        for report in selected_reports:
+            for threat in _opposition_screen(report, "screen1").get("key_threats", []):
+                threat_text = str(threat.get("threat") or "").strip()
+                if not threat_text:
+                    continue
+                key = threat_text.casefold()
+                try:
+                    priority = int(threat.get("priority", 99))
+                except (TypeError, ValueError):
+                    priority = 99
+                entry = merged.setdefault(
+                    key,
+                    {
+                        "threat": threat_text,
+                        "priority": priority,
+                        "players": [],
+                        "details": [],
+                        "moments": [],
+                        "stops": [],
+                        "ids": [],
+                    },
+                )
+                entry["priority"] = min(entry["priority"], priority)
+                for field, bucket in (
+                    ("player", "players"),
+                    ("detail", "details"),
+                    ("evidenced_moments", "moments"),
+                    ("how_to_stop", "stops"),
+                ):
+                    value = str(threat.get(field) or "").strip()
+                    if value:
+                        entry[bucket].append((report["_id"], value))
+                entry["ids"].append(report["_id"])
+
+        threats = sorted(merged.values(), key=lambda entry: entry["priority"])
+        if not threats:
+            st.info("No key threats recorded in the selected reports.")
+        else:
+            columns = st.columns(3)
+            for index, threat in enumerate(threats):
+                def render_threat_block(label: str, items: list[tuple[str, str]]) -> str:
+                    if not items:
+                        return ""
+                    rows = "".join(
+                        f'<div class="portal-value">{_portal_escape(value)} '
+                        f'<span class="portal-src"><i>{_portal_escape(report_id)}</i></span></div>'
+                        for report_id, value in items
+                    )
+                    return (
+                        f'<div style="margin-top:10px"><div class="portal-label">'
+                        f'{_portal_escape(label)}</div>{rows}</div>'
+                    )
+
+                body = (
+                    f'<span class="portal-priority">Priority {threat["priority"]}</span>'
+                    f'<div class="portal-title">{_portal_escape(threat["threat"])}</div>'
+                    + render_threat_block("Player(s)", threat["players"])
+                    + render_threat_block("Pattern of play", threat["details"])
+                    + render_threat_block("Evidenced moments", threat["moments"])
+                    + '<div style="border-top:1px solid #2a4a70;margin-top:10px;padding-top:10px">'
+                    + render_threat_block("How to stop", threat["stops"])
+                    + "</div>"
+                    + _portal_sources(sorted(set(threat["ids"])))
+                )
+                columns[index % len(columns)].markdown(
+                    f'<div class="portal-card">{body}</div>',
+                    unsafe_allow_html=True,
+                )
+
+        strengths, weaknesses = st.columns(2)
+        with strengths:
+            st.subheader("Key strengths")
+            st.markdown(
+                _portal_card(_portal_text_by_report(selected_reports, "key_strengths")),
+                unsafe_allow_html=True,
+            )
+        with weaknesses:
+            st.subheader("Key weaknesses")
+            st.markdown(
+                _portal_card(
+                    _portal_text_by_report(selected_reports, "key_weaknesses"),
+                    tone="concern",
+                ),
+                unsafe_allow_html=True,
+            )
+
+        st.subheader("Recommendations")
+        st.markdown(
+            _portal_card(
+                _portal_text_by_report(list(reversed(selected_reports)), "recommendations")
+            ),
+            unsafe_allow_html=True,
+        )
+        st.caption("Recommendations show the most recent report first.")
+
+    elif screen.startswith("2"):
+        st.subheader("Key considerations")
+        columns = st.columns(3)
+        for column, key, heading in (
+            (columns[0], "defence", "Defence"),
+            (columns[1], "midfield", "Midfield"),
+            (columns[2], "attack", "Attack"),
+        ):
+            with column:
+                column.markdown(
+                    _portal_card(
+                        _portal_text_by_report(selected_reports, key),
+                        heading,
+                    ),
+                    unsafe_allow_html=True,
+                )
+
+        left, right = st.columns(2)
+        with left:
+            for key, heading in (
+                ("in_possession", "In possession"),
+                ("transitions", "Transitions"),
+            ):
+                st.markdown(
+                    _portal_card(
+                        _portal_text_by_report(selected_reports, key, "screen2"),
+                        heading,
+                    ),
+                    unsafe_allow_html=True,
+                )
+        with right:
+            for key, heading, tone in (
+                ("out_of_possession", "Out of possession", "positive"),
+                ("vulnerabilities", "Vulnerabilities", "concern"),
+            ):
+                st.markdown(
+                    _portal_card(
+                        _portal_text_by_report(selected_reports, key, "screen2"),
+                        heading,
+                        tone,
+                    ),
+                    unsafe_allow_html=True,
+                )
+
+        st.subheader("Set plays")
+        attacking, defending = st.columns(2)
+        attacking.markdown(
+            _portal_card(
+                _portal_text_by_report(
+                    selected_reports, "set_plays_attacking", "screen2"
+                ),
+                "Attacking",
+            ),
+            unsafe_allow_html=True,
+        )
+        defending.markdown(
+            _portal_card(
+                _portal_text_by_report(
+                    selected_reports, "set_plays_defending", "screen2"
+                ),
+                "Defending",
+                "concern",
+            ),
+            unsafe_allow_html=True,
+        )
+
+        st.subheader("Evidenced moments")
+        filter_col, report_col = st.columns([2, 1])
+        kind_filter = filter_col.radio(
+            "Moment type",
+            ["All", "Strengths / Positive", "Vulnerabilities / Concerns"],
+            horizontal=True,
+            label_visibility="collapsed",
+        )
+        report_filter = report_col.selectbox(
+            "Report",
+            ["All reports"] + [report["_id"] for report in selected_reports],
+            label_visibility="collapsed",
+        )
+        moments = []
+        for report in selected_reports:
+            for moment in _opposition_screen(report, "screen2").get(
+                "evidenced_moments", []
+            ):
+                moments.append({**moment, "_id": report["_id"]})
+        if kind_filter.startswith("Strengths"):
+            moments = [moment for moment in moments if moment.get("kind") == "t"]
+        elif kind_filter.startswith("Vulnerabilities"):
+            moments = [moment for moment in moments if moment.get("kind") == "w"]
+        if report_filter != "All reports":
+            moments = [
+                moment for moment in moments if moment["_id"] == report_filter
+            ]
+        if not moments:
+            st.info("No evidenced moments match the current filters.")
+        for moment in moments:
+            concern = moment.get("kind") == "w"
+            color = "#e07fa3" if concern else "#8ce1d3"
+            st.markdown(
+                f'<div class="portal-event"><b>{_portal_escape(moment.get("minute"))}</b>'
+                f'<span style="color:{color};font-weight:700">{_portal_escape(moment.get("phase"))}</span>'
+                f'<span class="portal-value" style="flex:1">{_portal_escape(moment.get("note"))}</span>'
+                f'<span class="portal-src"><i>{_portal_escape(moment["_id"])}</i></span></div>',
+                unsafe_allow_html=True,
+            )
+
+    else:
+        st.subheader("Expected line-up & Player Notes")
+        line_filter = st.radio(
+            "Line",
+            ["All", "Goalkeeper", "Defence", "Midfield", "Attack"],
+            horizontal=True,
+            label_visibility="collapsed",
+        )
+        players = {}
+        for report in selected_reports:
+            for player in _opposition_screen(report, "screen3").get("lineup", []):
+                name = str(player.get("name") or "").strip()
+                line = player.get("line", "")
+                key = (line, name.casefold() or f"pos:{player.get('pos')}")
+                entry = players.setdefault(
+                    key,
+                    {
+                        "line": line,
+                        "name": name or "Unnamed player",
+                        "num": player.get("num", ""),
+                        "pos": player.get("pos", ""),
+                        "started": 0,
+                        "roles": [],
+                        "notes": [],
+                        "ids": [],
+                    },
+                )
+                entry["num"] = player.get("num") or entry["num"]
+                entry["started"] += player.get("status") == "Started"
+                if str(player.get("role") or "").strip():
+                    entry["roles"].append((report["_id"], player["role"].strip()))
+                if str(player.get("notes") or "").strip():
+                    entry["notes"].append((report["_id"], player["notes"].strip()))
+                entry["ids"].append(report["_id"])
+
+        rendered_lineup = False
+        for line in ("Goalkeeper", "Defence", "Midfield", "Attack"):
+            if line_filter not in ("All", line):
+                continue
+            group = [player for player in players.values() if player["line"] == line]
+            if not group:
+                continue
+            rendered_lineup = True
+            st.markdown(
+                f'<div class="portal-label" style="margin-top:14px">{_portal_escape(line)}</div>',
+                unsafe_allow_html=True,
+            )
+            columns = st.columns(3)
+            for index, player in enumerate(group):
+                roles = "".join(
+                    f'<div class="portal-value">{_portal_escape(value)}'
+                    f'<span class="portal-src"><i>{_portal_escape(report_id)}</i></span></div>'
+                    for report_id, value in player["roles"]
+                )
+                notes = "".join(
+                    f'<div class="portal-value" style="margin-top:4px">{_portal_escape(value)}'
+                    f'<span class="portal-src"><i>{_portal_escape(report_id)}</i></span></div>'
+                    for report_id, value in player["notes"]
+                )
+                player_body = (
+                    '<div style="display:flex;gap:10px;align-items:center">'
+                    f'<span class="portal-number">{_portal_escape(player["num"] or "#")}</span>'
+                    f'<div><b>{_portal_escape(player["name"])}</b>'
+                    f'<div class="portal-value">{_portal_escape(player["pos"])}</div></div>'
+                    f'<span class="portal-priority" style="margin-left:auto">'
+                    f'Started {player["started"]} of {len(selected_reports)}</span></div>'
+                    + (f'<div style="margin-top:10px">{roles}</div>' if roles else "")
+                    + (
+                        f'<div style="margin-top:10px"><div class="portal-label positive">'
+                        f'Player notes</div>{notes}</div>'
+                        if notes
+                        else ""
+                    )
+                    + _portal_sources(sorted(set(player["ids"])))
+                )
+                columns[index % len(columns)].markdown(
+                    f'<div class="portal-card">{player_body}</div>',
+                    unsafe_allow_html=True,
+                )
+        if not rendered_lineup:
+            st.info("No expected line-up was recorded in the selected reports.")
+
+        st.subheader("Substitutions used")
+        substitution_reports = []
+        for report in selected_reports:
+            substitution_text = _opposition_screen(report, "screen3").get(
+                "substitutions_used", ""
+            )
+            if substitution_text:
+                substitution_reports.append(
+                    f'<div class="portal-value">{_portal_escape(substitution_text)}'
+                    f'{_portal_sources([report["_id"]])}</div>'
+                )
+        st.markdown(
+            _portal_card(
+                "".join(substitution_reports)
+                or '<div class="portal-value">Nothing recorded in the selected reports.</div>'
+            ),
+            unsafe_allow_html=True,
+        )
 
 
 def player_profiles_page() -> None:
